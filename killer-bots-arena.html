@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Killer Bots Arena v003.0</title>
+<title>Killer Bots Arena v004.0</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
@@ -50,6 +50,25 @@
   .monitor.frozen .frz { display: flex; }
   .monitor.frozen .code, .monitor.frozen .regs { animation: glitch .14s steps(2) infinite; filter: hue-rotate(150deg) saturate(1.5); }
   @keyframes glitch { 0% { transform: translate(0, 0); } 50% { transform: translate(-3px, 1px); } 100% { transform: translate(2px, -1px); } }
+  .bname { font-weight: 700; color: #e8fff6; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mon-head .row + .row { margin-top: .4em; }
+  .grow { flex: 1; }
+  .builder { flex: 1; min-height: 0; overflow: auto; padding: .5em .8em; display: flex; flex-direction: column; gap: .45em; }
+  .builder .nm { display: flex; gap: .6em; align-items: center; }
+  .builder .nm input { flex: 1; min-width: 0; }
+  .builder .pts b.ok { color: var(--ph); } .builder .pts b.bad { color: #ff8a7a; }
+  .srow, .wrow { display: grid; grid-template-columns: 7.5em 1fr 1.6em; gap: .6em; align-items: center; }
+  .wrow { grid-template-columns: 7.5em 1fr; }
+  .srow .sv { font-family: Consolas, monospace; color: #fff; text-align: right; font-weight: 700; }
+  .sl { color: var(--ph-dim); }
+  input[type=range] { width: 100%; accent-color: var(--bc); height: 1.4em; }
+  .trow { color: #cfe; }
+  .bview { display: flex; gap: .8em; align-items: center; }
+  .preview { border-radius: 8px; border: 1px solid var(--line); flex: none; }
+  .derived { display: grid; grid-template-columns: auto 1fr; gap: .1em .6em; font-family: Consolas, monospace; }
+  .derived .k { color: var(--ph-dim); } .derived .v { color: #dff; }
+  .builder .errs { border: 0; padding: 0; max-height: none; }
+  .note2 { color: #6a8; font-style: italic; }
   .stats { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: .15em .6em; padding: .5em .8em;
     border-bottom: 1px solid var(--line); font-family: Consolas, "Cascadia Mono", monospace; }
   .stats .k { color: var(--ph-dim); }
@@ -110,7 +129,7 @@
     <section class="monitor scan" id="mon1" style="--bc: var(--c2)"></section>
   </div>
   <div id="bar">
-    <span class="title">KILLER BOTS ARENA<small>v003.0</small></span>
+    <span class="title">KILLER BOTS ARENA<small>v004.0</small></span>
     <div class="grp">
       <button id="btnRun" title="Space">Pause</button>
       <button id="btnStep" title="S">Step</button>
@@ -660,9 +679,37 @@ function currentLine(b) {
 }
 
 // ---------- world ----------
+// ---------- bot specs (SPEC section 3: 20 points, 1-8 each; max 2 weapons, duplicates allowed, one EMP) ----------
+const STAT_KEYS = ["SPD", "ACC", "TRN", "ARM", "PWR"], STAT_BUDGET = 20, STAT_MIN = 1, STAT_MAX = 8, NAME_MAX = 16;
+function specFromPreset(name) {
+  const p = PRESETS[name];
+  return { name, stats: { ...p.stats }, weapons: [...p.weapons], turret: p.turret };
+}
+function validateBot(spec) {
+  const errors = [];
+  if (!spec || typeof spec !== "object") return ["not a bot"];
+  const name = typeof spec.name === "string" ? spec.name.trim() : "";
+  if (!name) errors.push("the bot needs a name");
+  else if (name.length > NAME_MAX) errors.push(`name too long (max ${NAME_MAX} characters)`);
+  const st = spec.stats || {};
+  let sum = 0;
+  for (const k of STAT_KEYS) {
+    const v = st[k];
+    if (!Number.isInteger(v) || v < STAT_MIN || v > STAT_MAX) errors.push(`${k} must be a whole number from ${STAT_MIN} to ${STAT_MAX}`);
+    else sum += v;
+  }
+  if (sum !== STAT_BUDGET && !errors.length) errors.push(`stats must add up to ${STAT_BUDGET} (now ${sum})`);
+  const ws = Array.isArray(spec.weapons) ? spec.weapons : [];
+  if (ws.length !== 2) errors.push("exactly 2 weapon slots (use null for an empty one)");
+  for (const id of ws) if (id !== null && !WEAPONS[id]) errors.push(`unknown weapon "${id}"`);
+  if (ws.filter(id => id === "EMP").length > 1) errors.push("only one EMP per bot");
+  if (typeof spec.turret !== "boolean") errors.push("turret must be true or false");
+  return errors;
+}
+
 function makeBot(idx, cfg, x, y) {
-  const p = PRESETS[cfg.preset];
-  const spec = { name: cfg.preset, stats: { ...p.stats }, weapons: [...p.weapons], turret: p.turret };
+  const src = cfg.stats ? cfg : specFromPreset(cfg.preset);
+  const spec = { name: src.name || cfg.preset || "Bot", stats: { ...src.stats }, weapons: [...src.weapons], turret: !!src.turret };
   const d = derive(spec);
   const h = bearing(x, y, ARENA / 2, ARENA / 2);
   const comp = compile(cfg.source || "");
@@ -681,7 +728,7 @@ function makeBot(idx, cfg, x, y) {
   };
 }
 
-function createWorld(opts) {   // opts: {seed, map, round, bots:[{preset, source}, ...]}
+function createWorld(opts) {   // opts: {seed, map, round, bots:[{name, stats, weapons, turret, source} or {preset, source}, ...]}
   const mapRng = mulberry32(opts.seed * 2654435761);
   const w = {
     tick: 0, seed: opts.seed, round: opts.round || 1,
@@ -1005,14 +1052,27 @@ function step(w) {
 // UI + rendering (cosmetic randomness uses Math.random, never the sim rng)
 // ======================================================================
 const $ = id => document.getElementById(id);
-const canvas = $("arena"), ctx = canvas.getContext("2d");
+const canvas = $("arena");
+let ctx = canvas.getContext("2d");   // swapped temporarily to draw the builder preview
 const COLORS = ["#33ddff", "#ff7a33"];
 
+function cfgFromPreset(name, keep) {
+  const s = specFromPreset(name), scriptName = keep ? keep.scriptName : DEFAULT_SCRIPT[name];
+  return { ...s, scriptName, source: keep ? keep.source : SCRIPTS[scriptName] };
+}
+function presetOf(cfg) {   // name of the preset this bot matches exactly, or null
+  for (const n of Object.keys(PRESETS)) {
+    const p = PRESETS[n];
+    if (STAT_KEYS.every(k => p.stats[k] === cfg.stats[k]) && p.weapons.join() === cfg.weapons.join() && p.turret === cfg.turret) return n;
+  }
+  return null;
+}
 const ui = {
   running: true, speed: 1, acc: 0, size: 600, dpr: 1, lastT: 0, slowmo: 0, shake: 0,
   fxLevel: 2, shakeOn: true,
   match: null, world: null, roundTimer: 0,
-  cfg: [{ preset: "Scout", scriptName: "Kiter", source: SCRIPTS.Kiter }, { preset: "Tank", scriptName: "Turret", source: SCRIPTS.Turret }],
+  cfg: [cfgFromPreset("Scout"), cfgFromPreset("Tank")],
+  building: [null, null],
   editing: [null, null], bp: [new Set(), new Set()], bpSkip: false, bpMsg: "",
   map: "Pillars", seed: 1 + Math.floor(Math.random() * 99999),
 };
@@ -1482,14 +1542,15 @@ function updateFx(dt) {
 }
 
 // ---------- monitors ----------
-const STORE_KEY = "kba.v3";
+const STORE_KEY = "kba.v4";
 function saveCfg() { try { localStorage.setItem(STORE_KEY, JSON.stringify({ cfg: ui.cfg, map: ui.map })); } catch (e) { /* storage unavailable */ } }
 function loadCfg() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (!s) return;
     if (Array.isArray(s.cfg)) s.cfg.slice(0, 2).forEach((c, i) => {
-      if (c && PRESETS[c.preset] && typeof c.source === "string" && !compile(c.source).errors.length) ui.cfg[i] = { preset: c.preset, scriptName: String(c.scriptName || "custom"), source: c.source };
+      if (c && !validateBot(c).length && typeof c.source === "string" && !compile(c.source).errors.length)
+        ui.cfg[i] = { name: c.name, stats: { ...c.stats }, weapons: [...c.weapons], turret: c.turret, scriptName: String(c.scriptName || "custom"), source: c.source };
     });
     if (MAPS[s.map]) ui.map = s.map;
   } catch (e) { /* ignore bad data */ }
@@ -1504,8 +1565,14 @@ function hlLine(raw) {
   return body + (cm ? `<span class="cm">${esc(cm)}</span>` : "");
 }
 
-function buildMonitors() { [0, 1].forEach(buildMonitor); }
+function buildMonitors() {
+  [0, 1].forEach(i => {
+    if (ui.building[i] && $("mon" + i).querySelector(".builder")) { ui.world.bots[i].ui = null; return; }   // keep the open builder
+    buildMonitor(i);
+  });
+}
 function buildMonitor(i) {
+  if (ui.building[i]) { buildBuilder(i); return; }
   const b = ui.world.bots[i], cfg = ui.cfg[i], m = $("mon" + i), ed = ui.editing[i];
   const opt = (list, sel) => list.map(n => `<option${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
   const lib = Object.keys(SCRIPTS);
@@ -1526,8 +1593,10 @@ function buildMonitor(i) {
   }
   m.innerHTML = `
     <div class="mon-head">
-      <div class="row"><span class="tag">BOT ${i + 1}</span>
-        <select class="preset" title="Chassis preset">${opt(Object.keys(PRESETS), cfg.preset)}</select>
+      <div class="row"><span class="tag">BOT ${i + 1}</span><span class="bname">${esc(cfg.name)}</span><span class="grow"></span>
+        <button class="build" title="Edit stats, weapons and turret">Build</button></div>
+      <div class="row">
+        <select class="preset" title="Load a preset (stats + weapons)">${presetOf(cfg) ? "" : `<option selected>custom</option>`}${opt(Object.keys(PRESETS), presetOf(cfg))}</select>
         <select class="script" title="Load a script from the library">${lib.includes(cfg.scriptName) ? "" : `<option selected>${esc(cfg.scriptName)}</option>`}${opt(lib, cfg.scriptName)}</select></div>
       <div class="hpbar"><div class="hpfill"></div></div>
       <div class="hptext"></div>
@@ -1542,9 +1611,17 @@ function buildMonitor(i) {
     <div class="regs gp"></div>
     <div class="regs sn"></div>`;
   m.querySelector(".preset").onchange = e => {
-    cfg.preset = e.target.value;
-    if (SCRIPTS[cfg.scriptName] && !ed) { cfg.scriptName = DEFAULT_SCRIPT[cfg.preset]; cfg.source = SCRIPTS[cfg.scriptName]; ui.bp[i].clear(); }   // library script: switch to the preset's own
+    const name = e.target.value;
+    if (!PRESETS[name]) return;
+    const lib = SCRIPTS[cfg.scriptName] && !ed;   // library script: switch to the preset's own
+    ui.cfg[i] = cfgFromPreset(name, lib ? null : cfg);
+    if (lib) ui.bp[i].clear();
     saveCfg(); newMatch();
+  };
+  m.querySelector(".build").onclick = () => {
+    ui.editing[i] = null;
+    ui.building[i] = { name: cfg.name, stats: { ...cfg.stats }, weapons: [...cfg.weapons], turret: cfg.turret, msg: "" };
+    buildMonitor(i);
   };
   m.querySelector(".script").onchange = e => {
     const name = e.target.value;
@@ -1581,6 +1658,132 @@ function buildMonitor(i) {
   b.ui = { hp: m.querySelector(".hpfill"), hpt: m.querySelector(".hptext"), wst: m.querySelector(".wst"), mon: m, lineEl, gp: m.querySelector(".regs.gp"), sn: m.querySelector(".regs.sn"), lastLine: -1, prev: {} };
   updateMonitors();
 }
+// ---------- bot builder ----------
+const STAT_LABEL = { SPD: "Speed", ACC: "Acceleration", TRN: "Turn", ARM: "Armour", PWR: "Power" };
+function buildBuilder(i) {
+  const m = $("mon" + i), bs = ui.building[i], cfg = ui.cfg[i];
+  ui.world.bots[i].ui = null;
+  const wopt = sel => `<option value=""${sel ? "" : " selected"}>— empty —</option>` +
+    Object.keys(WEAPONS).map(id => `<option value="${id}"${id === sel ? " selected" : ""}>${WEAPONS[id].name} (${WEAPONS[id].mass} kg)</option>`).join("");
+  m.classList.remove("frozen");
+  m.innerHTML = `
+    <div class="mon-head">
+      <div class="row"><span class="tag">BOT ${i + 1}</span><span class="bname">BUILDER</span><span class="grow"></span>
+        <button class="apply">Apply</button><button class="cancel">Cancel</button></div>
+      <div class="row">
+        <select class="preset" title="Start from a preset"><option selected>load preset…</option>${Object.keys(PRESETS).map(n => `<option>${n}</option>`).join("")}</select>
+        <button class="save" title="Download this bot (stats, weapons, script) as a .json file">Save…</button>
+        <button class="load" title="Load a bot from a .json file">Load…</button>
+        <input type="file" class="file" accept=".json,application/json" hidden></div>
+    </div>
+    <div class="builder">
+      <label class="nm">Name <input class="name" maxlength="${NAME_MAX}" value="${esc(bs.name)}" spellcheck="false"></label>
+      <div class="pts"></div>
+      ${STAT_KEYS.map(k => `<div class="srow"><span class="sl">${STAT_LABEL[k]}</span>
+        <input type="range" min="${STAT_MIN}" max="${STAT_MAX}" step="1" data-k="${k}" value="${bs.stats[k]}"><span class="sv" data-k="${k}"></span></div>`).join("")}
+      <div class="wrow"><span class="sl">Slot 1</span><select class="w" data-s="0">${wopt(bs.weapons[0])}</select></div>
+      <div class="wrow"><span class="sl">Slot 2</span><select class="w" data-s="1">${wopt(bs.weapons[1])}</select></div>
+      <label class="trow"><input type="checkbox" class="turret"${bs.turret ? " checked" : ""}> Turret (+15 kg, aims guns, cannon, laser, rockets, flamer)</label>
+      <div class="bview"><canvas class="preview"></canvas><div class="derived"></div></div>
+      <div class="errs"></div>
+      <div class="note2">Script: ${esc(cfg.scriptName)} (unchanged). Apply restarts the match.</div>
+    </div>`;
+  const upd = () => builderInfo(i);
+  m.querySelector(".name").oninput = e => { bs.name = e.target.value; upd(); };
+  m.querySelector(".name").onkeydown = e => e.stopPropagation();
+  m.querySelectorAll("input[type=range]").forEach(r => r.oninput = () => {
+    const k = r.dataset.k, others = STAT_KEYS.filter(x => x !== k).reduce((a, x) => a + bs.stats[x], 0);
+    let v = clamp(+r.value, STAT_MIN, STAT_MAX);
+    v = Math.max(STAT_MIN, Math.min(v, STAT_BUDGET - others));   // can't spend more than the budget
+    bs.stats[k] = v; r.value = v; upd();
+  });
+  m.querySelectorAll("select.w").forEach(sel => sel.onchange = () => { bs.weapons[+sel.dataset.s] = sel.value || null; upd(); });
+  m.querySelector(".turret").onchange = e => { bs.turret = e.target.checked; upd(); };
+  m.querySelector(".preset").onchange = e => {
+    const p = specFromPreset(e.target.value);
+    Object.assign(bs, { name: p.name, stats: p.stats, weapons: p.weapons, turret: p.turret, msg: "" });
+    buildBuilder(i);
+  };
+  m.querySelector(".cancel").onclick = () => { ui.building[i] = null; buildMonitor(i); };
+  m.querySelector(".apply").onclick = () => {
+    const spec = builderSpec(bs);
+    if (validateBot(spec).length) { upd(); return; }
+    ui.cfg[i] = { ...spec, scriptName: cfg.scriptName, source: cfg.source };
+    ui.building[i] = null; saveCfg(); newMatch();
+  };
+  m.querySelector(".save").onclick = () => {
+    const spec = builderSpec(bs);
+    const errs = validateBot(spec);
+    if (errs.length) { bs.msg = "Fix the errors before saving."; upd(); return; }
+    const data = { format: "killer-bots-arena/bot", version: 1, ...spec, scriptName: cfg.scriptName, script: cfg.source };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = spec.name.replace(/[^\w\- ]+/g, "_").trim().replace(/\s+/g, "-") + ".bot.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    bs.msg = "Saved " + a.download; upd();
+  };
+  const file = m.querySelector(".file");
+  m.querySelector(".load").onclick = () => file.click();
+  file.onchange = () => {
+    const f = file.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const res = importBot(rd.result);
+      if (res.errors.length) { bs.msg = "Not loaded: " + res.errors.join("; "); upd(); return; }
+      ui.cfg[i] = res.cfg; ui.building[i] = null; ui.bp[i].clear(); saveCfg(); newMatch();
+    };
+    rd.readAsText(f);
+  };
+  upd();
+}
+function builderSpec(bs) { return { name: String(bs.name).trim(), stats: { ...bs.stats }, weapons: [...bs.weapons], turret: !!bs.turret }; }
+// parse a saved bot file; returns {cfg, errors}
+function importBot(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { return { errors: ["the file is not valid JSON"] }; }
+  if (!data || data.format !== "killer-bots-arena/bot") return { errors: ["not a Killer Bots Arena bot file"] };
+  const spec = { name: typeof data.name === "string" ? data.name.trim() : "", stats: data.stats, weapons: data.weapons, turret: data.turret };
+  const errors = validateBot(spec);
+  const script = typeof data.script === "string" ? data.script : "";
+  const ce = compile(script).errors;
+  if (ce.length) errors.push(`script line ${ce[0].line}: ${ce[0].msg}`);
+  if (errors.length) return { errors };
+  return { errors: [], cfg: { ...builderSpec(spec), scriptName: String(data.scriptName || "custom").slice(0, 24), source: script } };
+}
+function builderInfo(i) {
+  const m = $("mon" + i), bs = ui.building[i];
+  const spec = builderSpec(bs), errs = validateBot(spec), d = derive(spec);
+  const left = STAT_BUDGET - STAT_KEYS.reduce((a, k) => a + bs.stats[k], 0);
+  m.querySelector(".pts").innerHTML = `Points left: <b class="${left === 0 ? "ok" : "bad"}">${left}</b> of ${STAT_BUDGET}`;
+  STAT_KEYS.forEach(k => { m.querySelector(`.sv[data-k="${k}"]`).textContent = bs.stats[k]; });
+  const cells = [["Class", d.cls], ["Mass", d.mass + " kg"], ["HP", d.hpMax], ["Armour", "−" + d.armRed.toFixed(1)],
+    ["Speed", d.topSpeed.toFixed(0) + " u/s"], ["Accel", d.accel.toFixed(0) + " u/s²"], ["Turn", d.turnRate.toFixed(0) + " °/s"], ["Dmg×", d.dmgMul.toFixed(2)]];
+  m.querySelector(".derived").innerHTML = cells.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join("");
+  const box = m.querySelector(".errs");
+  box.classList.toggle("ok", !errs.length);
+  box.innerHTML = errs.length ? errs.map(e => `<div>${esc(e)}</div>`).join("") : (bs.msg ? esc(bs.msg) : "OK");
+  if (errs.length && bs.msg) box.innerHTML += `<div>${esc(bs.msg)}</div>`;
+  m.querySelector(".apply").disabled = errs.length > 0;
+  drawPreview(m.querySelector(".preview"), spec, i);
+}
+function drawPreview(cv, spec, i) {
+  const css = 150, dpr = window.devicePixelRatio || 1;
+  cv.style.width = cv.style.height = css + "px"; cv.width = cv.height = Math.round(css * dpr);
+  const d = derive(spec), turretAim = 35;
+  const fake = { idx: i, d, spec, x: 0, y: 0, px: 0, py: 0, heading: 0, ph: 0, turretHeading: turretAim, pth: turretAim, throttle: 60, flash: 0,
+    wpn: spec.weapons.map(id => (id ? { id, heat: 0 } : null)), cpu: { frozen: 0 }, shieldFlash: 0 };
+  const save = ctx;
+  ctx = cv.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#02060a"; ctx.fillRect(0, 0, cv.width, cv.height);
+  const sc = css / 100 * dpr;
+  ctx.setTransform(sc, 0, 0, sc, cv.width / 2, cv.height / 2 + 2 * sc);
+  ctx.strokeStyle = "rgba(60,255,170,0.08)"; ctx.lineWidth = 0.5;
+  ctx.beginPath(); for (let g = -40; g <= 40; g += 10) { ctx.moveTo(g, -45); ctx.lineTo(g, 45); ctx.moveTo(-45, g); ctx.lineTo(45, g); } ctx.stroke();
+  drawBot(fake, 1);
+  ctx = save;
+}
+
 function checkEditor(i) {
   const m = $("mon" + i), ed = ui.editing[i]; if (!ed) return;
   const c = compile(ed.text), box = m.querySelector(".errs");

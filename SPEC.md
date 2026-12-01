@@ -357,6 +357,27 @@ b) Rendering runs at display refresh (60 fps or more), interpolating between the
 
 c) Effects quality Off / Low / High with a 1500-particle cap; screen shake and scanlines can be turned off separately.
 
+### 8.2 Bot builder and bot files
+
+The **Build** button in a monitor opens the builder: name (max 16 characters), the five stats as sliders that cannot exceed the 20-point budget, two weapon slots (empty allowed, duplicates allowed, max one EMP), turret on/off, live derived values and a hull preview. **Apply** restarts the match; presets are just starting points.
+
+Bots are saved and loaded as `.bot.json` files that include the script:
+
+```json
+{
+  "format": "killer-bots-arena/bot",
+  "version": 1,
+  "name": "Laser Lizard",
+  "stats": { "SPD": 4, "ACC": 6, "TRN": 5, "ARM": 4, "PWR": 1 },
+  "weapons": ["LAS", "EMP"],
+  "turret": true,
+  "scriptName": "Kiter",
+  "script": "; BotASM source ..."
+}
+```
+
+Weapon codes: `MG`, `CAN`, `LAS`, `RKT`, `MIN`, `FLM`, `SAW`, `EMP`, `SHD`, or `null` for an empty slot. A file is rejected (with the reasons shown) if the stats break the budget, a weapon is unknown, there are two EMPs, or the script does not compile.
+
 ## 9. Match rules, balancing and next steps
 
 **Match rules**
