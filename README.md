@@ -22,12 +22,14 @@ or open `killer-bots-arena.html` locally in Chrome, Edge or Firefox. No install,
 | Build | bot builder: name, stats (20-point budget), 2 weapon slots, turret; Save… / Load… a bot as a `.bot.json` file (script included) |
 | Edit / Apply / Cancel | edit the bot's BotASM script; errors are listed live, Apply restarts the match |
 | Click a line number | toggle a breakpoint (red); the run pauses before that line, Run or Step continues |
+| Hover an instruction or register | help tooltip (what it does, how many steps it takes) |
+| Tournament | play every entrant (presets and your two bots) against every other, headless, and show win rates and a head-to-head table |
 
 Scripts, presets and the map are remembered in the browser. The BotASM reference is in [SPEC.md](SPEC.md) section 6.
 
 ## Status
 
-Milestones 1–5 of 7 done (see [SPEC.md](SPEC.md)):
+Milestones 1–6 of 7 done (see [SPEC.md](SPEC.md)):
 
 - Arena 800 × 800 u with 5 maps (Open, Pillars, Crates, Bunkers, seeded Random), mud, oil, destructible crates
 - Stat budget and derived values for the 4 presets (Scout, Sniper, Brawler, Tank)
@@ -37,15 +39,18 @@ Milestones 1–5 of 7 done (see [SPEC.md](SPEC.md)):
 - **Weapons**: machine gun, cannon (recoil), laser (heat/overheat), steering rockets (splash), mines, flamethrower (burning), saw, EMP (freezes the enemy's script), shield; ammo, cooldowns, turret aiming
 - Monitors: live listing, registers, weapon status, script editor, breakpoints, FROZEN glitch during an EMP
 - **Bot builder** with live derived values and hull preview; bots saved/loaded as JSON files (format in SPEC section 8.2)
-- Script library: Hunter, Kiter, Sniper, Turret, Idle (each preset loads its own)
+- Script library: Hunter, Kiter, Dancer, Sniper, Turret, Idle (each preset loads its own)
+- Help tooltips on every BotASM instruction and register
+- **Tournament mode**: round-robin over chosen maps and seeds, win %, W/L/D, average damage, head-to-head matrix
 - Neon effects: tracers, shells, rocket trails, laser beams, flames, explosions, shield shimmer, EMP crackle, smoke and sparks on damaged bots
 
-Not balanced yet (milestone 6): in a first 600-match test with the library scripts the Tank wins most fights.
+First balancing pass done (v005.0): with the library scripts the win rates went from Tank 92% / Sniper 7% to about Tank 75%, Brawler 68%, Sniper 22%, Scout 15%. The rest of the gap is in how the library scripts fight (they stand still to shoot), not in the numbers; better scripts are the next lever.
 
 ## Version history
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| v005.0 | 2026-12-01 | Milestone 6: tournament mode, balancing pass, BotASM help tooltips |
 | v004.0 | 2026-12-01 | Milestone 5: bot builder, save/load bots as JSON |
 | v003.0 | 2026-12-01 | Milestone 4: weapons, projectiles, EMP, shield, destructible crates; file renamed to `killer-bots-arena.html` |
 | v002.0 | 2026-12-01 | Milestones 2–3: BotASM interpreter, sensors, script editor, breakpoints, index.html for Pages |

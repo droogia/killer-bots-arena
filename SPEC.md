@@ -76,9 +76,9 @@ a) Mass (kg) = 100 + 12 × ARM + 5 × PWR + weapon masses + 15 if turret-mounted
 
 b) Mass factor k = 200 / mass (a 200 kg bot has k = 1).
 
-c) Hit points = 60 + 15 × ARM.
+c) Hit points = 100 + 10 × ARM.
 
-d) Armour reduction = 0.2 × ARM subtracted from every hit (minimum 1 damage per hit), so armour counters rapid low-damage weapons.
+d) Armour reduction = 0.15 × ARM subtracted from every hit (minimum 1 damage per hit), so armour counters rapid low-damage weapons.
 
 e) Damage multiplier = 0.8 + 0.05 × PWR (0.85–1.20).
 
@@ -94,12 +94,14 @@ Acceleration falls linearly with mass while speed and turn fall with its square 
 
 | Preset | SPD / ACC / TRN / ARM / PWR | Weapons | Mass (kg) | HP | Top speed (u/s) | Accel (u/s²) | Turn (°/s) | Dmg × |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Scout | 7 / 6 / 5 / 1 / 1 | Machine gun + EMP | 152 | 75 | 126 | 171 | 184 | 0.85 |
-| Sniper | 3 / 3 / 6 / 3 / 5 | Laser + Mines | 206 | 105 | 69 | 83 | 177 | 1.05 |
-| Brawler | 4 / 4 / 4 / 4 / 4 | Saw + Flamethrower | 213 | 120 | 78 | 94 | 136 | 1.00 |
+| Scout | 7 / 6 / 5 / 1 / 1 | Machine gun + EMP | 152 | 110 | 126 | 171 | 184 | 0.85 |
+| Sniper | 3 / 3 / 6 / 3 / 5 | Laser + Mines | 206 | 130 | 69 | 83 | 177 | 1.05 |
+| Brawler | 4 / 4 / 4 / 4 / 4 | Saw + Flamethrower | 213 | 140 | 78 | 94 | 136 | 1.00 |
 | Tank | 2 / 2 / 3 / 8 / 5 | Cannon + Rockets, turret | 311 | 180 | 48 | 45 | 96 | 1.05 |
 
-The Scout crosses the arena in about 6 s, the Tank in about 16 s. A Scout machine-gun hit does 1.8 damage to the Tank (about 100 hits to kill it), while one Tank cannon shell takes 31 of the Scout's 75 HP: the Scout must win by dodging, flanking and EMP, not by trading hits.
+The Scout crosses the arena in about 6 s, the Tank in about 16 s. A Scout machine-gun hit does 3.05 damage to the Tank (about 60 hits to kill it), while one Tank cannon shell takes 19 of the Scout's 110 HP: the Scout must win by dodging, flanking and EMP, not by trading hits.
+
+These constants (and the weapon numbers in section 4) were changed in the v005.0 balancing pass; the original draft had HP = 60 + 15 × ARM and armour 0.2 × ARM.
 
 ## 4. Weapons
 
@@ -107,10 +109,10 @@ Each bot carries at most 2 weapons, in slots 1 and 2. The same weapon may fill b
 
 | Weapon | Mass (kg) | Damage | Rate / cooldown | Range (u) | Ammo | Special |
 | --- | --- | --- | --- | --- | --- | --- |
-| Machine gun | 15 | 4 per bullet | 8 shots/s | 300 | 200 | ±4° random spread, bullet 600 u/s |
-| Cannon | 40 | 30 | 1.5 s | 450 | 20 | shell 400 u/s, recoil pushes the shooter back 10 u |
-| Laser | 25 | 12 per second | continuous, overheats after 1.5 s, cools in 2 s | 350 | unlimited | instant hit (hitscan), ignores half of armour |
-| Rockets | 35 | 25, splash 40 u radius | 2 s | 500 | 8 | 250 u/s, steers up to 60°/s toward an enemy inside a 30° cone |
+| Machine gun | 15 | 5 per bullet | 7.5 shots/s | 300 | 200 | ±4° random spread, bullet 600 u/s |
+| Cannon | 40 | 18 | 2 s | 450 | 20 | shell 400 u/s, recoil pushes the shooter back 10 u |
+| Laser | 25 | 24 per second | continuous, overheats after 1.5 s, cools in 2 s | 350 | unlimited | instant hit (hitscan), ignores half of armour |
+| Rockets | 35 | 15, splash 40 u radius | 2 s | 500 | 8 | 250 u/s, steers up to 60°/s toward an enemy inside a 30° cone |
 | Mines | 20 | 35 | 1 s between drops | dropped behind | 6 | arm after 1 s, max 4 on the field, hurt their owner too |
 | Flamethrower | 20 | 15 per second + burning 3/s for 2 s | continuous | 90, 30° cone | 10 s of fuel | passes over mines, cannot cross walls |
 | Saw | 25 | 20 per contact | 0.5 s | contact, front 90° | unlimited | ramming damage × 1.5 while equipped |
@@ -121,7 +123,7 @@ Each bot carries at most 2 weapons, in slots 1 and 2. The same weapon may fill b
 
 a) `FIRE` on a shooting weapon (machine gun, cannon, rockets) fires one shot if the cooldown is over; otherwise `$ERR` = 1. The machine gun's cooldown is 4 ticks (7.5 shots/s), so a fast burst is `FIRE 1`, `WAIT 3`, `FIRE 1`…
 
-b) Laser and flamethrower are continuous: `FIRE` switches them on, `CEASE` (or overheating / empty fuel) switches them off. Their damage lands in pulses every 0.2 s (laser 2.4, flame 3 per pulse, before multiplier and armour).
+b) Laser and flamethrower are continuous: `FIRE` switches them on, `CEASE` (or overheating / empty fuel) switches them off. Their damage lands in pulses every 0.2 s (laser 4.8, flame 3 per pulse, before multiplier and armour).
 
 c) Burning deals 0.6 per pulse for 2 s and ignores armour and the 1-damage minimum.
 
@@ -396,7 +398,7 @@ e) Bots swap spawn corners between rounds; scripts and loadouts cannot change du
 
 a) Mass formula weights: 12 kg per ARM and the weapon masses decide how much toughness costs in mobility.
 
-b) Armour reduction 0.2 × ARM: the main counter to the machine gun and flamethrower.
+b) Armour reduction 0.15 × ARM: the main counter to the machine gun and flamethrower.
 
 c) Fixed vs turret: a turret frees aiming from TRN but costs 15 kg.
 
@@ -404,7 +406,7 @@ d) Ammo caps and cooldowns: stop one-weapon spam and reward a second weapon.
 
 e) SCAN cost (2 steps) and noise: how expensive information is.
 
-f) Tournament tool: a headless mode that plays every preset against every other for N seeds and prints win rates; target: no preset above 65% overall.
+f) Tournament tool (done in v005.0, **Tournament** button): plays every chosen entrant against every other on the chosen maps and seeds, from both corners, and shows win %, W/L/D, average damage and a head-to-head table; target: no preset above 65% overall (v005.0: Tank ~75%, so not reached yet).
 
 **Decisions taken** (1 Dec 2026)
 

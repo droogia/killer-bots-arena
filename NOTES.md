@@ -21,15 +21,23 @@ Handoff notes for whoever continues the work. The design source of truth is [SPE
    - Sensor values live in `b.cpu.s`; `readSensor()` serves all `$` registers. `$BUMP` is collected in `markBump()` during collisions, `$HIT` in the damage phase.
    - Weapons: `WSTATS` (numbers), `fireSlot()` (FIRE), `updateWeapons()` (cooldowns, laser heat + beam, flamer, saw, shield regen, burning), `updateShots()` (projectiles, rocket steering, sub-tick ray test via `castRay`), `updateMines()`, `splash()`. All damage goes into `b.pending` (`halfArmour`, `pierce` flags) and is applied in the damage phase (shield → armour → HP).
    - EMP: `cpu.frozen` makes `execute()` skip steps.
+   - Balance constants: `BALANCE` (chassis formulas, turret rate) and `WSTATS` (weapons). Every damage entry carries `src` (weapon code, `RAM`, `BURN`) for statistics.
+   - `runGame(cfgA, cfgB, seed, map, round)`: one headless game, used by the tournament (~10 ms per game).
    - Bot specs: `validateBot(spec)` (budget, ranges, weapons, one EMP, name), `specFromPreset()`. `makeBot()` takes a full spec (`name, stats, weapons, turret`) or `{preset}`.
    - `step(w)`: tick order from SPEC section 7 (scripts → physics/collisions → weapons/projectiles/mines → damage/deaths).
 2. **UI and rendering**: `ui.cfg[i]` = `{name, stats, weapons, turret, scriptName, source}` per bot. Builder: `buildBuilder(i)`, `builderInfo(i)` (live values), `drawPreview()` (reuses `drawBot` by swapping the global `ctx`), `importBot(text)` for `.bot.json` files.
+   Tooltips: `HELP` table, `tipTokens()` wraps opcodes/registers in the listing, one shared `#tip` element. Register cells are built once (`u.cells`) so hovering works.
+   Tournament: `tour` state, `startTour()` builds the job list, `tourChunk()` runs games for 30 ms per frame, `renderTourResults()`.
    Rendering and effects: effects use `Math.random` only, never the sim rng. `stepAndObserve()` wraps `step()` and turns events into effects; `guardedStep()` adds the breakpoint check (`ui.bpSkip` lets the paused line run on Run/Step). The render interpolates between ticks. Monitors are rebuilt by `buildMonitor(i)` (listing or editor) and refreshed at 20 Hz by `updateMonitors()`.
 
 ## Testing
 
-`node` can run the sim headless by extracting the code between the SIM markers into `new Function(...)`. Checks used so far: compiler error messages, instruction semantics (arithmetic, `WAIT`/`SCAN` timing, `CALL`/`RET` overflow, `LOOK`, `BRG`, `$BUMP`), determinism (same seed twice = identical result), no NaN, bots never outside the arena, no permanent stuck states, across all maps × presets × seeds × library scripts. Browser checks with Playwright + Chrome: breakpoint stop and step-over, editor errors, Apply, persistence after reload.
+`node` can run the sim headless by extracting the code between the SIM markers into `new Function(...)`. Checks used so far: compiler error messages, instruction semantics (arithmetic, `WAIT`/`SCAN` timing, `CALL`/`RET` overflow, `LOOK`, `BRG`, `$BUMP`), determinism (same seed twice = identical result), no NaN, bots never outside the arena, no permanent stuck states, across all maps × presets × seeds × library scripts. Browser checks with Playwright + Chrome: breakpoint stop and step-over, editor errors, Apply, persistence after reload, builder, save/load, tooltips, tournament.
 
-## Next: milestone 6
+Balancing harness used for v005.0: run the presets with their default scripts over 5 maps × N seeds × both orders, overriding `WSTATS`/`BALANCE` values, and compare win rates (a coordinate-descent search over the main numbers got the Tank from 92% to ~75%; numbers alone could not go further).
 
-Tournament mode (SPEC section 9): headless round-robin of the presets (or loaded bots) over N seeds and maps, with a win-rate table in the UI; then a first balancing pass. Known: the Tank wins ~90% with the library scripts.
+## Next: milestone 7
+
+Maps polish, sudden death (walls close in from 90 s), sound effects (Web Audio, with a mute toggle), visual polish.
+
+Open balance work: the library scripts stand still while shooting, so the heavy Tank still wins ~75% and the Scout ~15%. Better library scripts (strafing, dodging shells, using EMP to flank) are the next lever; measure every change with the Tournament button.

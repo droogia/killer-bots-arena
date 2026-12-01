@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Killer Bots Arena v004.0</title>
+<title>Killer Bots Arena v005.0</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
@@ -50,6 +50,32 @@
   .monitor.frozen .frz { display: flex; }
   .monitor.frozen .code, .monitor.frozen .regs { animation: glitch .14s steps(2) infinite; filter: hue-rotate(150deg) saturate(1.5); }
   @keyframes glitch { 0% { transform: translate(0, 0); } 50% { transform: translate(-3px, 1px); } 100% { transform: translate(2px, -1px); } }
+  #tip { position: fixed; z-index: 50; display: none; max-width: 30em; padding: .55em .8em; pointer-events: none;
+    background: #0b1712; border: 1px solid var(--ph-dim); border-radius: 8px; color: #e6fff2; font-size: var(--fs); line-height: 1.4;
+    box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+  #tip b { color: var(--ph); font-family: Consolas, monospace; }
+  #tip .tcost { color: #8ab; font-size: .9em; }
+  .tk { cursor: help; text-decoration: underline dotted rgba(125,255,160,.35); text-underline-offset: 3px; }
+  #tour { position: absolute; inset: 0; z-index: 5; display: none; flex-direction: column; gap: .7em; overflow: auto; padding: 1em 1.2em;
+    background: rgba(2,7,9,.96); border: 1px solid var(--ph-dim); border-radius: 10px; }
+  #tour .thead { display: flex; align-items: center; gap: .6em; }
+  #tour .ttl { font-weight: 800; letter-spacing: .18em; color: var(--ph); text-shadow: 0 0 10px rgba(125,255,160,.5); font-size: 1.2em; }
+  #tour .tcfg { display: grid; grid-template-columns: 1.3fr .8fr 1.2fr; gap: 1.2em; }
+  #tour label { padding: .1em 0; }
+  #tour .tnote { color: #8ab; margin: .4em 0; }
+  #tour .tgo { display: flex; gap: .5em; margin: .4em 0; }
+  #tour .tprog { display: flex; align-items: center; gap: .7em; font-family: Consolas, monospace; }
+  #tour .tbar { flex: 1; height: .7em; border: 1px solid var(--ph-dim); border-radius: .35em; overflow: hidden; }
+  #tour .tbar div { height: 100%; width: 0; background: var(--ph); box-shadow: 0 0 10px var(--ph); }
+  .ttab { border-collapse: collapse; width: 100%; font-family: Consolas, monospace; }
+  .ttab th, .ttab td { padding: .25em .6em; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .ttab th:first-child, .ttab td:first-child { text-align: left; }
+  .ttab th { color: var(--ph-dim); font-weight: 400; }
+  .ttab.mx td { text-align: center; } .ttab.mx td:first-child { text-align: left; } .ttab.mx td.self { color: #456; }
+  .wbar { position: relative; min-width: 9em; height: 1.2em; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .wbar div { height: 100%; background: linear-gradient(90deg, #2c7a4f, var(--ph)); opacity: .55; }
+  .wbar span { position: absolute; inset: 0; text-align: center; color: #fff; }
+  .tsub { color: #8ab; margin: .6em 0 .2em; }
   .bname { font-weight: 700; color: #e8fff6; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mon-head .row + .row { margin-top: .4em; }
   .grow { flex: 1; }
@@ -119,17 +145,19 @@
 </style>
 </head>
 <body>
+<div id="tip"></div>
 <div id="app">
   <div id="main">
     <section class="monitor scan" id="mon0"></section>
     <div id="arenaWrap">
       <canvas id="arena"></canvas>
       <div id="overlay"><div id="banner"></div></div>
+      <div id="tour"></div>
     </div>
     <section class="monitor scan" id="mon1" style="--bc: var(--c2)"></section>
   </div>
   <div id="bar">
-    <span class="title">KILLER BOTS ARENA<small>v004.0</small></span>
+    <span class="title">KILLER BOTS ARENA<small>v005.0</small></span>
     <div class="grp">
       <button id="btnRun" title="Space">Pause</button>
       <button id="btnStep" title="S">Step</button>
@@ -145,6 +173,7 @@
       Seed <input id="inSeed" type="number" min="1" max="999999">
       <button id="btnDice" title="Random seed">🎲</button>
       <button id="btnNew" title="N">New match</button>
+      <button id="btnTour" title="Play many headless games and compare win rates">Tournament</button>
     </div>
     <span class="sep"></span>
     <div class="grp">
@@ -163,7 +192,7 @@
 // ==SIM START==  Simulation core: deterministic, no DOM, no Math.random
 // ======================================================================
 const TICK_HZ = 30, DT = 1 / TICK_HZ, ARENA = 800, ROUND_TICKS = 120 * TICK_HZ;
-const SPAWN_MARGIN = 100, TURRET_RATE = 180;
+const SPAWN_MARGIN = 100;
 
 const WEAPONS = {   // ammo: -1 = unlimited (flamethrower: seconds of fuel)
   MG:  { name: "Machine gun",  mass: 15, mount: "nose", ammo: 200 },
@@ -179,10 +208,10 @@ const WEAPONS = {   // ammo: -1 = unlimited (flamethrower: seconds of fuel)
 const TURRETABLE = new Set(["MG", "CAN", "LAS", "RKT", "FLM"]);
 // combat numbers from SPEC section 4; times in ticks (30 per second), damage before multiplier and armour
 const WSTATS = {
-  MG:  { dmg: 4,  cd: 4,  range: 300, speed: 600, spread: 4 },
-  CAN: { dmg: 30, cd: 45, range: 450, speed: 400, recoil: 110 },
-  LAS: { dps: 12, range: 350, heatUp: 45, coolDown: 60 },
-  RKT: { dmg: 25, cd: 60, range: 500, speed: 250, splash: 40, steer: 60, cone: 30 },
+  MG:  { dmg: 5,  cd: 4,  range: 300, speed: 600, spread: 4 },
+  CAN: { dmg: 18, cd: 60, range: 450, speed: 400, recoil: 110 },
+  LAS: { dps: 24, range: 350, heatUp: 45, coolDown: 60 },
+  RKT: { dmg: 15, cd: 60, range: 500, speed: 250, splash: 40, steer: 60, cone: 30 },
   MIN: { dmg: 35, cd: 30, arm: 30, maxField: 4, splash: 30, trigger: 10 },
   FLM: { dps: 15, range: 90, cone: 15, fuel: 300, burnDps: 3, burnTicks: 60 },
   SAW: { dmg: 20, cd: 15, arc: 45 },
@@ -258,11 +287,12 @@ loop:
     FACE $EBRG
     IF $EDIST > 280 GOTO close
     THRUST 0
-    FIRE 1          ; 3-shot burst
-    WAIT 3
+    SET E 5         ; 5-shot burst
+burst:
     FIRE 1
     WAIT 3
-    FIRE 1
+    SUB E 1
+    IF E > 0 GOTO burst
     GOTO loop
 close:
     THRUST 80
@@ -276,6 +306,54 @@ flee:
     THRUST 100
     WAIT 20
     GOTO loop
+sweep:
+    ADD D 90
+    MOD D 360
+    SCAN D 45
+    IF $FOUND = 1 GOTO loop
+    BRG A 400 400   ; never seen:
+    IF $EAGE > 900 GOTO go_s   ; centre,
+    SET A $EBRG     ; else last bearing
+go_s:
+    FACE A
+    THRUST 60
+    GOTO loop
+escape:
+    THRUST -100
+    WAIT 10
+    GOTO loop`,
+  Dancer: `; DANCER: burst while closing in,
+; jink sideways, EMP up close
+    SET B 90        ; jink side
+loop:
+    IF $BUMP > 0 GOTO escape
+    SET C $EBRG
+    SUB C $HEAD
+    SCAN C 20
+    IF $FOUND = 0 GOTO sweep
+    IF $EDIST < 130 GOTO close
+    FACE $EBRG
+    THRUST 100
+    IF $EDIST > 300 GOTO loop
+    FIRE 1          ; burst
+    WAIT 3
+    FIRE 1
+    WAIT 3
+    FIRE 1
+jink:
+    MUL B -1        ; dodge sideways
+    SET A $EBRG
+    ADD A B
+    FACE A
+    WAIT 10
+    GOTO loop
+close:
+    FIRE 2          ; EMP
+    FACE $EBRG
+    FIRE 1
+    WAIT 3
+    FIRE 1
+    GOTO jink
 sweep:
     ADD D 90
     MOD D 360
@@ -383,18 +461,19 @@ loop:
 };
 const DEFAULT_SCRIPT = { Scout: "Kiter", Sniper: "Sniper", Brawler: "Hunter", Tank: "Turret" };
 
-// Section 3 of SPEC.md: stat budget -> derived values
+// Section 3 of SPEC.md: stat budget -> derived values (the tunable constants are in BALANCE)
+const BALANCE = { baseMass: 100, massPerArm: 12, massPerPwr: 5, turretMass: 15, baseHp: 100, hpPerArm: 10, armRedPerArm: 0.15, turretRate: 180 };   // v005.0 balancing pass
 function derive(spec) {
-  const s = spec.stats;
+  const s = spec.stats, B = BALANCE;
   const wMass = spec.weapons.reduce((m, w) => m + (w ? WEAPONS[w].mass : 0), 0);
-  const mass = 100 + 12 * s.ARM + 5 * s.PWR + wMass + (spec.turret ? 15 : 0);
+  const mass = B.baseMass + B.massPerArm * s.ARM + B.massPerPwr * s.PWR + wMass + (spec.turret ? B.turretMass : 0);
   const k = 200 / mass;
   const cls = mass < 180 ? "light" : mass <= 250 ? "medium" : "heavy";
   return {
     mass, k, cls,
     radius: cls === "light" ? 16 : cls === "medium" ? 20 : 24,
-    hpMax: 60 + 15 * s.ARM,
-    armRed: 0.2 * s.ARM,
+    hpMax: B.baseHp + B.hpPerArm * s.ARM,
+    armRed: B.armRedPerArm * s.ARM,
     dmgMul: 0.8 + 0.05 * s.PWR,
     topSpeed: (40 + 10 * s.SPD) * Math.sqrt(k),
     accel: (40 + 15 * s.ACC) * k,
@@ -813,8 +892,8 @@ function collideBots(w, a, b) {
   let toA = 0.05 * closing * mb / 100 * b.d.dmgMul * (b.d.hasSaw ? 1.5 : 1);
   let toB = 0.05 * closing * ma / 100 * a.d.dmgMul * (a.d.hasSaw ? 1.5 : 1);
   if (sa > sb) toA *= 0.5; else if (sb > sa) toB *= 0.5;
-  a.pending.push({ amount: toA, from: b, x: cx, y: cy });
-  b.pending.push({ amount: toB, from: a, x: cx, y: cy });
+  a.pending.push({ amount: toA, from: b, x: cx, y: cy, src: "RAM" });
+  b.pending.push({ amount: toB, from: a, x: cx, y: cy, src: "RAM" });
 }
 
 function integrate(w, b) {
@@ -824,7 +903,7 @@ function integrate(w, b) {
   const diff = angDiff(b.heading, b.cmd.targetHeading), maxT = turnRate * DT;
   b.heading = norm360(b.heading + clamp(diff, -maxT, maxT));
   if (b.spec.turret) {
-    const td = angDiff(b.turretHeading, b.cmd.aim), mt = TURRET_RATE * DT;
+    const td = angDiff(b.turretHeading, b.cmd.aim), mt = BALANCE.turretRate * DT;
     b.turretHeading = norm360(b.turretHeading + clamp(td, -mt, mt));
   } else b.turretHeading = b.heading;
   const top = b.d.topSpeed * (surf === "mud" ? 0.5 : 1);
@@ -894,8 +973,8 @@ function hitObj(w, obj, amount, from, x, y, extra) {
   if (obj.d) obj.pending.push({ amount, from, x, y, ...extra });
   else if (obj.type === "crate") damageCrate(w, obj, amount);
 }
-function splash(w, x, y, radius, dmg, from) {
-  for (const b of w.bots) if (b.alive && Math.hypot(b.x - x, b.y - y) <= radius + b.d.radius) b.pending.push({ amount: dmg, from, x, y });
+function splash(w, x, y, radius, dmg, from, src) {
+  for (const b of w.bots) if (b.alive && Math.hypot(b.x - x, b.y - y) <= radius + b.d.radius) b.pending.push({ amount: dmg, from, x, y, src });
   for (const o of w.map) if (o.type === "crate" && !o.dead) {
     const cx = clamp(x, o.x, o.x + o.w), cy = clamp(y, o.y, o.y + o.h);
     if (Math.hypot(x - cx, y - cy) <= radius) damageCrate(w, o, dmg);
@@ -918,12 +997,12 @@ function updateShots(w) {
     const ray = castRay(w, sh.x, sh.y, sh.h, stepLen, owner);
     if (ray.dist < stepLen) {
       sh.x += dirX(sh.h) * ray.dist; sh.y += dirY(sh.h) * ray.dist; sh.dead = true;
-      if (sh.type === "RKT") splash(w, sh.x, sh.y, WSTATS.RKT.splash, sh.dmg, owner);
-      else { hitObj(w, ray.obj, sh.dmg, owner, sh.x, sh.y); w.events.push({ t: "impact", kind: sh.type, x: sh.x, y: sh.y, h: sh.h }); }
+      if (sh.type === "RKT") splash(w, sh.x, sh.y, WSTATS.RKT.splash, sh.dmg, owner, "RKT");
+      else { hitObj(w, ray.obj, sh.dmg, owner, sh.x, sh.y, { src: sh.type }); w.events.push({ t: "impact", kind: sh.type, x: sh.x, y: sh.y, h: sh.h }); }
       continue;
     }
     sh.x += dirX(sh.h) * stepLen; sh.y += dirY(sh.h) * stepLen;
-    if (--sh.life <= 0) { sh.dead = true; if (sh.type === "RKT") splash(w, sh.x, sh.y, WSTATS.RKT.splash, sh.dmg, owner); }
+    if (--sh.life <= 0) { sh.dead = true; if (sh.type === "RKT") splash(w, sh.x, sh.y, WSTATS.RKT.splash, sh.dmg, owner, "RKT"); }
   }
   w.shots = w.shots.filter(sh => !sh.dead);
 }
@@ -932,7 +1011,7 @@ function updateMines(w) {
   for (const m of w.mines) {
     if (m.arm > 0) { m.arm--; continue; }
     for (const b of w.bots) if (b.alive && Math.hypot(b.x - m.x, b.y - m.y) <= b.d.radius + WSTATS.MIN.trigger) {
-      m.dead = true; splash(w, m.x, m.y, WSTATS.MIN.splash, m.dmg, w.bots[m.owner]); break;
+      m.dead = true; splash(w, m.x, m.y, WSTATS.MIN.splash, m.dmg, w.bots[m.owner], "MIN"); break;
     }
   }
   w.mines = w.mines.filter(m => !m.dead);
@@ -950,7 +1029,7 @@ function updateWeapons(w, b) {
         W.heat += 100 / st.heatUp;
         const m = muzzle(b, "LAS"), ray = castRay(w, m.x, m.y, m.h, st.range, b);
         b.beam = { x: m.x, y: m.y, h: m.h, dist: ray.dist };
-        if (pulse) hitObj(w, ray.obj, st.dps * PULSE / TICK_HZ * b.d.dmgMul, b, m.x + dirX(m.h) * ray.dist, m.y + dirY(m.h) * ray.dist, { halfArmour: true });
+        if (pulse) hitObj(w, ray.obj, st.dps * PULSE / TICK_HZ * b.d.dmgMul, b, m.x + dirX(m.h) * ray.dist, m.y + dirY(m.h) * ray.dist, { halfArmour: true, src: "LAS" });
         if (W.heat >= 100) { W.heat = 100; W.over = true; W.firing = false; }
       } else {
         W.heat = Math.max(0, W.heat - 100 / st.coolDown);
@@ -967,7 +1046,7 @@ function updateWeapons(w, b) {
         const dist = Math.hypot(e.x - m.x, e.y - m.y), brg = bearing(m.x, m.y, e.x, e.y);
         const half = dist > 1 ? Math.atan(e.d.radius / dist) / RAD : 90;
         if (dist - e.d.radius <= st.range && Math.abs(angDiff(m.h, brg)) <= st.cone + half && castRay(w, m.x, m.y, brg, dist + 1, b).type === 3) {
-          e.pending.push({ amount: st.dps * PULSE / TICK_HZ * b.d.dmgMul, from: b, x: m.x, y: m.y });
+          e.pending.push({ amount: st.dps * PULSE / TICK_HZ * b.d.dmgMul, from: b, x: m.x, y: m.y, src: "FLM" });
           e.burn = st.burnTicks; e.burnFrom = b;
         }
       }
@@ -977,7 +1056,7 @@ function updateWeapons(w, b) {
           Math.abs(angDiff(b.heading, bearing(b.x, b.y, e.x, e.y))) <= st.arc) {
         W.cd = st.cd;
         const cx = b.x + dirX(b.heading) * b.d.radius, cy = b.y + dirY(b.heading) * b.d.radius;
-        e.pending.push({ amount: st.dmg * b.d.dmgMul, from: b, x: cx, y: cy });
+        e.pending.push({ amount: st.dmg * b.d.dmgMul, from: b, x: cx, y: cy, src: "SAW" });
         w.events.push({ t: "saw", x: cx, y: cy, h: b.heading });
       }
     }
@@ -988,7 +1067,7 @@ function updateWeapons(w, b) {
   }
   if (b.burn > 0) {
     b.burn--;
-    if (pulse) b.pending.push({ amount: WSTATS.FLM.burnDps * PULSE / TICK_HZ, from: b.burnFrom, x: b.x, y: b.y, pierce: true });
+    if (pulse) b.pending.push({ amount: WSTATS.FLM.burnDps * PULSE / TICK_HZ, from: b.burnFrom, x: b.x, y: b.y, pierce: true, src: "BURN" });
   }
 }
 
@@ -1024,7 +1103,7 @@ function step(w) {
       b.hp = Math.max(0, b.hp - dmg); total += dmg;
       if (p.from) p.from.damageDealt += dmg;
       b.cpu.s.HITBRG = Math.trunc(bearing(b.x, b.y, p.x, p.y));
-      w.events.push({ t: "dmg", bot: b.idx, amount: dmg, x: p.x, y: p.y });
+      w.events.push({ t: "dmg", bot: b.idx, amount: dmg, x: p.x, y: p.y, src: p.src });
     }
     b.cpu.s.HIT = Math.ceil(total);
     b.pending.length = 0;
@@ -1043,6 +1122,12 @@ function step(w) {
     else if (a.damageDealt !== b.damageDealt) win = a.damageDealt > b.damageDealt ? 0 : 1;
     w.over = { winner: win, reason: "time" };
   }
+}
+// one headless game (used by the tournament); returns {winner, reason, ticks, dealt:[a, b]}
+function runGame(cfgA, cfgB, seed, map, round) {
+  const w = createWorld({ seed, map, round, bots: [cfgA, cfgB] });
+  while (!w.over) { step(w); w.events.length = 0; }
+  return { winner: w.over.winner, reason: w.over.reason, ticks: w.tick, dealt: w.bots.map(b => b.damageDealt) };
 }
 // ======================================================================
 // ==SIM END==
@@ -1541,6 +1626,75 @@ function updateFx(dt) {
   fx.numbers = fx.numbers.filter(n => n.life > 0);
 }
 
+// ---------- BotASM help (tooltips) ----------
+const HELP = {
+  THRUST: ["THRUST v", "Set the throttle, −100 to 100. Negative drives in reverse (max 50% speed). The bot keeps moving while the script goes on.", "1 step"],
+  TURN: ["TURN deg", "Set the target heading to the current heading + deg (positive = right). The chassis turns at its own turn rate.", "1 step"],
+  FACE: ["FACE deg", "Set the target heading to an absolute bearing: 0 north, 90 east, 180 south, 270 west.", "1 step"],
+  STOP: ["STOP", "Throttle 0: the bot brakes to a halt.", "1 step"],
+  SCAN: ["SCAN dir width", "Radar cone centred on heading + dir, half-width 1–45°, range 600 u, blocked by walls, pillars and crates. Sets $FOUND, and when found $EDIST, $EBRG, $EHEAD. Cones wider than 15° give a noisy $EDIST.", "2 steps"],
+  LOOK: ["LOOK dir", "Range finder along heading + dir, up to 400 u. Sets $RAY (distance) and $RAYT (0 nothing, 1 wall/pillar, 2 crate, 3 bot, 4 mine within 120 u).", "1 step"],
+  FIRE: ["FIRE s", "Use slot 1 or 2. Gun, cannon, rockets: one shot if reloaded. Laser, flamethrower: switch on until CEASE. Mines: drop one behind. EMP: pulse (150 u). Saw, shield: passive. $ERR = 1 if it could not fire.", "1 step"],
+  CEASE: ["CEASE s", "Switch off a continuous weapon (laser, flamethrower).", "1 step"],
+  AIM: ["AIM s deg", "Turret bots only: turn the turret to an absolute bearing (it rotates at 180°/s). Guns, cannon, laser, rockets and flamethrower then fire along the turret.", "1 step"],
+  SET: ["SET r v", "r = v. r is a register A–H; v a number or any register.", "1 step"],
+  ADD: ["ADD r v", "r = r + v", "1 step"], SUB: ["SUB r v", "r = r − v", "1 step"], MUL: ["MUL r v", "r = r × v", "1 step"],
+  DIV: ["DIV r v", "r = r ÷ v, rounded toward zero. Dividing by 0 gives 0 and sets $ERR.", "1 step"],
+  MOD: ["MOD r v", "r = remainder of r ÷ v (e.g. MOD D 360 keeps an angle in range). By 0: 0 and $ERR.", "1 step"],
+  RND: ["RND r max", "r = random whole number from 0 to max − 1 (from the match seed, so replays are identical).", "1 step"],
+  BRG: ["BRG r x y", "r = absolute bearing from the bot to the point (x, y). The arena is 800 × 800, centre 400 400.", "1 step"],
+  GOTO: ["GOTO label", "Jump to label.", "1 step"],
+  IF: ["IF a op b GOTO label", "Jump to label if the comparison is true. op: =  <>  <  >  <=  >=", "1 step"],
+  CALL: ["CALL label", "Jump to a subroutine; RET comes back to the line after the CALL. Up to 4 nested calls ($ERR on overflow).", "1 step"],
+  RET: ["RET", "Return from a subroutine ($ERR if there is no CALL to return to).", "1 step"],
+  WAIT: ["WAIT n", "Do nothing for n steps (1–30). Movement and continuous weapons go on.", "n steps"],
+  // registers
+  A: ["A … H", "General-purpose registers, whole numbers, start at 0."],
+  $X: ["$X, $Y", "Own position in arena units (0–800)."], $Y: ["$X, $Y", "Own position in arena units (0–800)."],
+  $HEAD: ["$HEAD", "Own heading in degrees (0 north, clockwise)."], $SPEED: ["$SPEED", "Own speed in u/s."],
+  $HP: ["$HP", "Own hit points."], $HPMAX: ["$HPMAX", "Own maximum hit points."],
+  $AMMO1: ["$AMMO1, $AMMO2", "Ammo left in slot 1 / 2 (−1 unlimited; flamethrower: seconds of fuel)."], $AMMO2: ["$AMMO1, $AMMO2", "Ammo left in slot 1 / 2 (−1 unlimited; flamethrower: seconds of fuel)."],
+  $CD1: ["$CD1, $CD2", "Steps until slot 1 / 2 can fire again."], $CD2: ["$CD1, $CD2", "Steps until slot 1 / 2 can fire again."],
+  $HEAT: ["$HEAT", "Laser heat 0–100. At 100 it overheats and must cool to 0."],
+  $TIME: ["$TIME", "Steps since the round started (30 per second)."],
+  $ERR: ["$ERR", "1 if the previous instruction failed (empty slot, not reloaded, no turret, no ammo, division by 0)."],
+  $FOUND: ["$FOUND", "1 if the last SCAN saw the enemy, else 0."],
+  $EDIST: ["$EDIST", "Distance to the enemy at the last successful SCAN (kept when contact is lost)."],
+  $EBRG: ["$EBRG", "Absolute bearing to the enemy at the last successful SCAN. Feed it to FACE or AIM."],
+  $EHEAD: ["$EHEAD", "Enemy heading at the last successful SCAN."],
+  $EAGE: ["$EAGE", "Steps since the enemy was last seen (9999 = never)."],
+  $RAY: ["$RAY", "Distance measured by the last LOOK."], $RAYT: ["$RAYT", "What the last LOOK hit: 0 nothing, 1 wall/pillar, 2 crate, 3 bot, 4 mine."],
+  $BUMP: ["$BUMP", "Contact this step, as bits: 1 front, 2 right, 4 back, 8 left (e.g. 5 = front + back)."],
+  $HIT: ["$HIT", "Damage taken in the last step."], $HITBRG: ["$HITBRG", "Bearing the last hit came from."],
+};
+function tipFor(key) {
+  const h = HELP[key]; if (!h) return "";
+  return `<b>${esc(h[0])}</b>${h[2] ? ` <span class="tcost">${h[2]}</span>` : ""}<div>${esc(h[1])}</div>`;
+}
+function initTips() {
+  const tip = $("tip");
+  document.addEventListener("mouseover", e => {
+    const el = e.target.closest && e.target.closest("[data-tip]");
+    if (!el) { tip.style.display = "none"; return; }
+    tip.innerHTML = tipFor(el.dataset.tip);
+    tip.style.display = tip.innerHTML ? "block" : "none";
+  });
+  document.addEventListener("mousemove", e => {
+    if (tip.style.display !== "block") return;
+    const pad = 16, r = tip.getBoundingClientRect();
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if (x + r.width > innerWidth - 8) x = e.clientX - r.width - pad;
+    if (y + r.height > innerHeight - 8) y = e.clientY - r.height - pad;
+    tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+  });
+}
+// wrap opcodes and registers of one source line with tooltip spans (input is already HTML-escaped code)
+function tipTokens(html) {
+  return html.replace(/(^|\s)([A-Za-z]+)(?=\s|$)/, (m, pre, op) => HELP[op.toUpperCase()] && op.toUpperCase() !== "A" ? `${pre}<span class="tk" data-tip="${op.toUpperCase()}">${op}</span>` : m)
+             .replace(/\$[A-Za-z0-9]+/g, r => HELP[r.toUpperCase()] ? `<span class="tk" data-tip="${r.toUpperCase()}">${r}</span>` : r)
+             .replace(/(\s)([A-Ha-h])(?=\s|$)/g, (m, pre, r) => `${pre}<span class="tk" data-tip="A">${r}</span>`);
+}
+
 // ---------- monitors ----------
 const STORE_KEY = "kba.v4";
 function saveCfg() { try { localStorage.setItem(STORE_KEY, JSON.stringify({ cfg: ui.cfg, map: ui.map })); } catch (e) { /* storage unavailable */ } }
@@ -1561,7 +1715,7 @@ function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").
 function hlLine(raw) {
   const k = raw.indexOf(";"), code = k < 0 ? raw : raw.slice(0, k), cm = k < 0 ? "" : raw.slice(k);
   const m = code.match(/^(\s*)([A-Za-z_]\w*:)(.*)$/);
-  const body = m ? m[1] + `<span class="lb">${esc(m[2])}</span>` + esc(m[3]) : esc(code);
+  const body = m ? m[1] + `<span class="lb">${esc(m[2])}</span>` + tipTokens(esc(m[3])) : tipTokens(esc(code));
   return body + (cm ? `<span class="cm">${esc(cm)}</span>` : "");
 }
 
@@ -1814,9 +1968,23 @@ function updateMonitors() {
       if (el) { el.classList.add("cur"); el.scrollIntoView({ block: "nearest" }); }
       u.lastLine = ln;
     }
-    const cell = (k, v) => { const ch = u.prev[k] !== undefined && u.prev[k] !== v; u.prev[k] = v; return `<span${ch ? ' class="chg"' : ""}><span class="k">${k}</span> ${v}</span>`; };
-    u.gp.innerHTML = b.cpu.r.map((v, n) => cell(String.fromCharCode(65 + n), v)).join("");
-    u.sn.innerHTML = SENSOR_REGS.map(k => cell("$" + k, readSensor(w, b, k))).join("");
+    if (!u.cells) {   // build the register cells once; afterwards only their values change
+      u.cells = {};
+      const mk = (box, k) => {
+        const c = document.createElement("span"), kk = document.createElement("span"), v = document.createElement("span");
+        kk.className = "k"; kk.dataset.tip = k.length === 1 ? "A" : k; kk.textContent = k;
+        c.append(kk, " ", v); box.appendChild(c); u.cells[k] = { c, v };
+      };
+      for (let n = 0; n < 8; n++) mk(u.gp, String.fromCharCode(65 + n));
+      for (const k of SENSOR_REGS) mk(u.sn, "$" + k);
+    }
+    const set = (k, val) => {
+      const cl = u.cells[k], t = String(val);
+      if (cl.v.textContent !== t) { cl.c.classList.toggle("chg", cl.v.textContent !== ""); cl.v.textContent = t; }
+      else cl.c.classList.remove("chg");
+    };
+    b.cpu.r.forEach((v, n) => set(String.fromCharCode(65 + n), v));
+    for (const k of SENSOR_REGS) set("$" + k, readSensor(w, b, k));
   }
   const t = Math.max(0, ROUND_TICKS - w.tick) / TICK_HZ;
   $("info").textContent = `Round ${ui.match.round}/3 · ${ui.match.score[0]}–${ui.match.score[1]} · ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")} · tick ${w.tick}` +
@@ -1842,6 +2010,107 @@ function guardedStep() {
   ui.bpSkip = false; ui.bpMsg = "";
   stepAndObserve();
   return true;
+}
+
+// ---------- tournament (SPEC section 9: headless round-robin) ----------
+const tour = { open: false, running: false, jobs: [], done: 0, res: null, entrants: [], seeds: 5, maps: Object.keys(MAPS), pick: null };
+function tourEntrants() {
+  const list = [0, 1].map(i => ({ key: "bot" + i, label: `Bot ${i + 1}: ${ui.cfg[i].name}`, cfg: { ...ui.cfg[i] } }));
+  for (const n of Object.keys(PRESETS)) list.push({ key: "p" + n, label: `${n} (${DEFAULT_SCRIPT[n]})`, cfg: cfgFromPreset(n) });
+  return list;
+}
+function openTour() {
+  setRunning(false);
+  tour.open = true;
+  tour.entrants = tourEntrants();
+  if (!tour.pick) tour.pick = new Set(tour.entrants.filter(e => e.key[0] === "p").map(e => e.key));
+  renderTour();
+}
+function closeTour() { tour.running = false; tour.open = false; $("tour").style.display = "none"; }
+function tourGames() { const n = tour.pick.size; return n * (n - 1) * tour.seeds * tour.maps.length; }
+function renderTour() {
+  const el = $("tour");
+  el.style.display = "flex";
+  el.innerHTML = `
+    <div class="thead"><span class="ttl">TOURNAMENT</span><span class="grow"></span><button id="tClose">Close</button></div>
+    <div class="tcfg">
+      <div><div class="sl">Entrants</div>${tour.entrants.map(e => `<label><input type="checkbox" data-k="${e.key}"${tour.pick.has(e.key) ? " checked" : ""}> ${esc(e.label)}</label>`).join("")}</div>
+      <div><div class="sl">Maps</div>${Object.keys(MAPS).map(m => `<label><input type="checkbox" data-m="${m}"${tour.maps.includes(m) ? " checked" : ""}> ${m}</label>`).join("")}</div>
+      <div><div class="sl">Seeds per map</div><input id="tSeeds" type="number" min="1" max="30" value="${tour.seeds}">
+        <p class="tnote">Every entrant meets every other on each map and seed, from both spawn corners. One round per game; a time-out goes to the higher HP%.</p>
+        <div class="tgo"><button id="tRun">Run</button><button id="tStop">Stop</button></div>
+        <div class="tprog"><div class="tbar"><div></div></div><span id="tCount"></span></div></div>
+    </div>
+    <div id="tRes"></div>`;
+  el.querySelectorAll("input[data-k]").forEach(c => c.onchange = () => { c.checked ? tour.pick.add(c.dataset.k) : tour.pick.delete(c.dataset.k); tourInfo(); });
+  el.querySelectorAll("input[data-m]").forEach(c => c.onchange = () => { tour.maps = Object.keys(MAPS).filter(m => el.querySelector(`input[data-m="${m}"]`).checked); tourInfo(); });
+  $("tSeeds").onchange = e => { tour.seeds = clamp(Math.floor(+e.target.value) || 1, 1, 30); e.target.value = tour.seeds; tourInfo(); };
+  $("tSeeds").onkeydown = e => e.stopPropagation();
+  $("tClose").onclick = closeTour;
+  $("tRun").onclick = startTour;
+  $("tStop").onclick = () => { tour.running = false; tourInfo(); };
+  tourInfo();
+  if (tour.res) renderTourResults();
+}
+function tourInfo() {
+  const n = tourGames(), est = Math.max(1, Math.round(n * 0.012));
+  $("tRun").disabled = tour.running || tour.pick.size < 2 || !tour.maps.length;
+  $("tStop").disabled = !tour.running;
+  $("tCount").textContent = tour.running ? `${tour.done} / ${tour.jobs.length} games` : `${n} games · about ${est} s`;
+  $("tour").querySelector(".tbar div").style.width = tour.jobs.length ? (100 * tour.done / tour.jobs.length) + "%" : "0";
+}
+function startTour() {
+  const ents = tour.entrants.filter(e => tour.pick.has(e.key));
+  tour.jobs = []; tour.done = 0;
+  tour.res = { ents, win: ents.map(() => 0), loss: ents.map(() => 0), draw: ents.map(() => 0), dealt: ents.map(() => 0), games: ents.map(() => 0),
+               vs: ents.map(() => ents.map(() => [0, 0])), ticks: 0, timeouts: 0 };
+  for (const map of tour.maps) for (let seed = 1; seed <= tour.seeds; seed++)
+    for (let a = 0; a < ents.length; a++) for (let b = 0; b < ents.length; b++) if (a !== b) tour.jobs.push({ a, b, map, seed, round: 1 + (seed % 2) });
+  tour.running = true;
+  tourInfo();
+  requestAnimationFrame(tourChunk);
+}
+function tourChunk() {
+  if (!tour.running) return;
+  const R = tour.res, t0 = performance.now();
+  while (tour.done < tour.jobs.length && performance.now() - t0 < 30) {
+    const j = tour.jobs[tour.done++];
+    const g = runGame(R.ents[j.a].cfg, R.ents[j.b].cfg, j.seed, j.map, j.round);
+    R.ticks += g.ticks; if (g.reason === "time") R.timeouts++;
+    for (const [k, o] of [[j.a, 0], [j.b, 1]]) { R.games[k]++; R.dealt[k] += g.dealt[o]; }
+    if (g.winner < 0) { R.draw[j.a]++; R.draw[j.b]++; }
+    else {
+      const w = g.winner === 0 ? j.a : j.b, l = g.winner === 0 ? j.b : j.a;
+      R.win[w]++; R.loss[l]++; R.vs[w][l][0]++;
+    }
+    R.vs[j.a][j.b][1]++; R.vs[j.b][j.a][1]++;
+  }
+  tourInfo();
+  renderTourResults();
+  if (tour.done < tour.jobs.length) requestAnimationFrame(tourChunk);
+  else { tour.running = false; tourInfo(); }
+}
+function renderTourResults() {
+  const R = tour.res; if (!R || !$("tRes")) return;
+  const n = R.ents.length, order = [...Array(n).keys()].sort((a, b) => R.win[b] / (R.games[b] || 1) - R.win[a] / (R.games[a] || 1));
+  const pct = (a, b) => (b ? Math.round(100 * a / b) + "%" : "–");
+  const played = R.games.reduce((a, b) => a + b, 0) / 2;
+  let h = `<table class="ttab"><tr><th>Entrant</th><th>Win %</th><th>W</th><th>L</th><th>D</th><th>Avg dmg dealt</th></tr>`;
+  for (const i of order) {
+    const wr = R.games[i] ? R.win[i] / R.games[i] : 0;
+    h += `<tr><td>${esc(R.ents[i].label)}</td><td><div class="wbar"><div style="width:${Math.round(wr * 100)}%"></div><span>${pct(R.win[i], R.games[i])}</span></div></td>
+      <td>${R.win[i]}</td><td>${R.loss[i]}</td><td>${R.draw[i]}</td><td>${R.games[i] ? Math.round(R.dealt[i] / R.games[i]) : "–"}</td></tr>`;
+  }
+  h += `</table><div class="tsub">Head to head: how often the row beats the column</div><table class="ttab mx"><tr><th></th>${order.map(i => `<th>${esc(R.ents[i].label.split(" (")[0])}</th>`).join("")}</tr>`;
+  for (const i of order) {
+    h += `<tr><td>${esc(R.ents[i].label.split(" (")[0])}</td>` + order.map(j => {
+      if (i === j) return `<td class="self">—</td>`;
+      const [w, g] = R.vs[i][j], v = g ? w / g : 0;
+      return `<td style="background:rgba(${Math.round(255 * (1 - v))},${Math.round(200 * v)},90,${g ? 0.28 : 0})">${pct(w, g)}</td>`;
+    }).join("") + `</tr>`;
+  }
+  h += `</table><div class="tsub">${played} games · ${played ? Math.round(100 * R.timeouts / played) : 0}% time-outs · average ${played ? (R.ticks / played / TICK_HZ).toFixed(0) : 0} s per game</div>`;
+  $("tRes").innerHTML = h;
 }
 
 // ---------- main loop ----------
@@ -1897,6 +2166,7 @@ function init() {
   $("inSeed").onchange = e => { ui.seed = clamp(Math.floor(+e.target.value) || 1, 1, 999999); e.target.value = ui.seed; newMatch(); };
   $("btnDice").onclick = () => { ui.seed = 1 + Math.floor(Math.random() * 999999); $("inSeed").value = ui.seed; newMatch(); };
   $("btnNew").onclick = () => newMatch();
+  $("btnTour").onclick = () => (tour.open ? closeTour() : openTour());
   $("selFx").onchange = e => { ui.fxLevel = +e.target.value; };
   $("chkShake").onchange = e => { ui.shakeOn = e.target.checked; };
   $("chkScan").onchange = e => { document.querySelectorAll(".monitor").forEach(m => m.classList.toggle("scan", e.target.checked)); };
@@ -1907,6 +2177,7 @@ function init() {
     else if (e.code === "KeyN") newMatch();
   });
   window.addEventListener("resize", resize);
+  initTips();
   resize();
   newMatch();
   requestAnimationFrame(frame);
