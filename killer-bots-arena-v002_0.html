@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Killer Bots Arena v001.0</title>
+<title>Killer Bots Arena v002.0</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
@@ -44,7 +44,10 @@
     border-bottom: 1px solid var(--line); font-family: Consolas, "Cascadia Mono", monospace; }
   .stats .k { color: var(--ph-dim); }
   .stats .v { color: #dff; }
-  .sec-title { padding: .35em .8em; font-size: .9em; letter-spacing: .1em; color: var(--ph-dim); border-bottom: 1px solid var(--line); }
+  .sec-title { display: flex; align-items: center; gap: .5em; padding: .3em .8em; font-size: .9em; letter-spacing: .1em; color: var(--ph-dim); border-bottom: 1px solid var(--line); }
+  .sec-title .grow { flex: 1; }
+  .sec-title button { padding: .05em .7em; letter-spacing: 0; }
+  button:disabled { opacity: .45; cursor: default; }
   .sec-title .note { letter-spacing: 0; color: #6a8; font-style: italic; }
   .code { flex: 1; min-height: 0; overflow: auto; padding: .3em 0; font-family: Consolas, "Cascadia Mono", monospace;
     font-size: var(--fs-code); color: var(--ph); text-shadow: 0 0 6px rgba(125,255,160,.35); }
@@ -53,9 +56,22 @@
   .line.cur { background: rgba(125,255,160,.17); }
   .line.cur .ln::before { content: "▶"; color: var(--ph); margin-right: .2em; }
   .line .cm { color: var(--ph-dim); }
-  .regs { display: grid; grid-template-columns: repeat(2, 1fr); gap: .1em 1em; padding: .45em .8em .6em;
+  .line .lb { color: #d6ffe4; font-weight: 700; }
+  .line.ins .ln { cursor: pointer; }
+  .line.ins .ln:hover { color: #ff9a8a; }
+  .line.bp { box-shadow: inset 4px 0 0 #ff4a4a; }
+  .line.bp .ln { color: #ff6b6b; font-weight: 700; text-shadow: 0 0 8px #f33; }
+  .editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .editor textarea { flex: 1; min-height: 0; resize: none; border: 0; outline: none; padding: .4em .8em; background: #020805; color: var(--ph);
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: var(--fs-code); line-height: 1.45; tab-size: 4; white-space: pre; overflow: auto;
+    caret-color: #fff; }
+  .errs { max-height: 8em; overflow: auto; padding: .35em .8em; color: #ff8a7a; font-family: Consolas, "Cascadia Mono", monospace; border-top: 1px solid var(--line); }
+  .errs.ok { color: var(--ph-dim); }
+  .regs { display: grid; grid-template-columns: repeat(3, 1fr); gap: .1em .8em; padding: .4em .8em .5em;
     font-family: Consolas, "Cascadia Mono", monospace; font-size: var(--fs-code); color: var(--ph); }
   .regs .k { color: var(--ph-dim); }
+  .regs.gp { grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  .regs .chg { color: #fff; text-shadow: 0 0 8px var(--ph); }
 
   /* ---------- control bar ---------- */
   #bar { display: flex; flex-wrap: wrap; gap: .5em .9em; align-items: center; padding: .5em .8em;
@@ -84,7 +100,7 @@
     <section class="monitor scan" id="mon1" style="--bc: var(--c2)"></section>
   </div>
   <div id="bar">
-    <span class="title">KILLER BOTS ARENA<small>v001.0</small></span>
+    <span class="title">KILLER BOTS ARENA<small>v002.0</small></span>
     <div class="grp">
       <button id="btnRun" title="Space">Pause</button>
       <button id="btnStep" title="S">Step</button>
@@ -120,16 +136,16 @@
 const TICK_HZ = 30, DT = 1 / TICK_HZ, ARENA = 800, ROUND_TICKS = 120 * TICK_HZ;
 const SPAWN_MARGIN = 100, TURRET_RATE = 180;
 
-const WEAPONS = {
-  MG:  { name: "Machine gun",  mass: 15, mount: "nose" },
-  CAN: { name: "Cannon",       mass: 40, mount: "nose" },
-  LAS: { name: "Laser",        mass: 25, mount: "nose" },
-  RKT: { name: "Rockets",      mass: 35, mount: "nose" },
-  MIN: { name: "Mines",        mass: 20, mount: "rear" },
-  FLM: { name: "Flamethrower", mass: 20, mount: "nose" },
-  SAW: { name: "Saw",          mass: 25, mount: "saw"  },
-  EMP: { name: "EMP",          mass: 20, mount: "top"  },
-  SHD: { name: "Shield",       mass: 30, mount: "arc"  },
+const WEAPONS = {   // ammo: -1 = unlimited (flamethrower: seconds of fuel)
+  MG:  { name: "Machine gun",  mass: 15, mount: "nose", ammo: 200 },
+  CAN: { name: "Cannon",       mass: 40, mount: "nose", ammo: 20 },
+  LAS: { name: "Laser",        mass: 25, mount: "nose", ammo: -1 },
+  RKT: { name: "Rockets",      mass: 35, mount: "nose", ammo: 8 },
+  MIN: { name: "Mines",        mass: 20, mount: "rear", ammo: 6 },
+  FLM: { name: "Flamethrower", mass: 20, mount: "nose", ammo: 10 },
+  SAW: { name: "Saw",          mass: 25, mount: "saw",  ammo: -1 },
+  EMP: { name: "EMP",          mass: 20, mount: "top",  ammo: 2 },
+  SHD: { name: "Shield",       mass: 30, mount: "arc",  ammo: -1 },
 };
 const TURRETABLE = new Set(["MG", "CAN", "LAS", "RKT", "FLM"]);
 
@@ -139,6 +155,109 @@ const PRESETS = {
   Brawler: { stats: { SPD: 4, ACC: 4, TRN: 4, ARM: 4, PWR: 4 }, weapons: ["SAW", "FLM"], turret: false },
   Tank:    { stats: { SPD: 2, ACC: 2, TRN: 3, ARM: 8, PWR: 5 }, weapons: ["CAN", "RKT"], turret: true  },
 };
+
+// ---------- script library ----------
+const SCRIPTS = {
+  Hunter: `; HUNTER: wander until the enemy
+; is seen, then ram it
+search:
+    IF $BUMP > 0 GOTO bumped
+    LOOK 0          ; wall ahead?
+    IF $RAY < 80 GOTO dodge
+    SCAN 0 30       ; search cone
+    IF $FOUND = 1 GOTO attack
+    TURN 25
+    THRUST 60
+    GOTO search
+dodge:
+    TURN 90
+    WAIT 6
+    GOTO search
+attack:
+    FACE $EBRG
+    THRUST 100
+    IF $EDIST > 300 GOTO search
+    FIRE 1
+    GOTO search
+bumped:             ; back off,
+    THRUST -100     ; then charge
+    WAIT 15
+    GOTO search`,
+  Circler: `; CIRCLER: orbit the enemy
+; at about 220 u
+    SET B 80        ; orbit side
+loop:
+    IF $BUMP > 0 GOTO flip
+    LOOK 0
+    IF $RAY < 70 GOTO dodge
+    SET C $EBRG     ; aim radar at
+    SUB C $HEAD     ; last bearing
+    SCAN C 25
+    IF $FOUND = 0 GOTO sweep
+    IF $EDIST > 260 GOTO close
+    SET A $EBRG
+    ADD A B
+    FACE A
+    THRUST 75
+    GOTO loop
+close:
+    FACE $EBRG
+    THRUST 90
+    GOTO loop
+sweep:              ; lost it
+    ADD D 90
+    MOD D 360
+    SCAN D 45
+    IF $FOUND = 1 GOTO loop
+    THRUST 40
+    TURN 30
+    GOTO loop
+dodge:
+    TURN 70
+    WAIT 8
+    GOTO loop
+flip:               ; other way
+    MUL B -1
+    THRUST -80
+    WAIT 10
+    GOTO loop`,
+  Turret: `; TURRET: hold the middle,
+; the turret tracks the enemy
+loop:
+    IF $BUMP > 0 GOTO back
+    SET C $EBRG
+    SUB C $HEAD
+    SCAN C 20
+    IF $FOUND = 0 GOTO sweep
+    AIM 1 $EBRG
+    FIRE 1
+    IF $EDIST < 200 GOTO back
+    BRG A 400 400   ; centre
+    FACE A
+    THRUST 50
+    GOTO loop
+sweep:
+    ADD D 60
+    MOD D 360
+    SCAN D 45
+    IF $FOUND = 1 GOTO loop
+    BRG A 400 400
+    FACE A
+    THRUST 40
+    GOTO loop
+back:               ; too close
+    FACE $EBRG
+    THRUST -100
+    WAIT 12
+    GOTO loop`,
+  Idle: `; IDLE: sits still
+; (a target for testing)
+loop:
+    STOP
+    WAIT 30
+    GOTO loop`,
+};
+const DEFAULT_SCRIPT = { Scout: "Circler", Sniper: "Circler", Brawler: "Hunter", Tank: "Turret" };
 
 // Section 3 of SPEC.md: stat budget -> derived values
 function derive(spec) {
@@ -229,7 +348,7 @@ const MAPS = {
   },
 };
 
-// ---------- ray casting (used by brains now, by LOOK/SCAN later) ----------
+// ---------- ray casting (LOOK, SCAN line of sight) ----------
 // returns {dist, type}: type 0 nothing, 1 wall/pillar/arena edge, 2 crate, 3 bot
 function castRay(w, x, y, ang, maxD, ignoreBot) {
   const dx = dirX(ang), dy = dirY(ang);
@@ -261,50 +380,176 @@ function castRay(w, x, y, ang, maxD, ignoreBot) {
   return { dist: best, type };
 }
 
-// ---------- hard-coded brains (milestone 1; replaced by BotASM in milestone 2) ----------
-// Each brain shows pseudo-BotASM lines in the monitor and returns the index of the line it is "on".
-function avoid(b, w, lineTurn, lineWait) {
-  if (b.mem.dodge > 0) { b.mem.dodge--; return lineWait; }
-  const ray = castRay(w, b.x, b.y, b.heading, 120, b);
-  if (ray.dist < 70 + b.d.radius && ray.type !== 3) {
-    b.mem.dodge = 8;
-    b.cmd.targetHeading = norm360(b.heading + 70 * b.mem.side);
-    if (w.rng() < 0.3) b.mem.side = -b.mem.side;
-    return lineTurn;
-  }
-  return -1;
-}
-const BRAINS = {
-  Charger: {
-    lines: ["; CHARGER (hard-coded)", "search:", "    IF $BUMP > 0 GOTO backoff", "    LOOK 0", "    IF $RAY < 70 GOTO dodge",
-            "    FACE $EBRG", "    THRUST 100", "    GOTO search", "dodge:", "    TURN 70", "    WAIT 8",
-            "backoff:    ; pinned", "    THRUST -100", "    WAIT 18"],
-    think(b, w, s) {
-      if (b.mem.back > 0) { b.mem.back--; b.cmd.throttle = -100; b.cmd.targetHeading = s.ebrg; return 13; }
-      const touching = s.edist < b.d.radius + s.enemy.d.radius + 6;
-      b.mem.contact = touching ? (b.mem.contact || 0) + 1 : 0;
-      if (b.mem.contact > 20) { b.mem.contact = 0; b.mem.back = 18; b.cmd.throttle = -100; return 12; }
-      const a = avoid(b, w, 9, 10); if (a >= 0) return a;
-      b.cmd.targetHeading = s.ebrg; b.cmd.throttle = 100;
-      return 5 + (w.tick % 2);
-    },
-  },
-  Circler: {
-    lines: ["; CIRCLER (hard-coded)", "loop:", "    LOOK 0", "    IF $RAY < 70 GOTO dodge",
-            "    IF $EDIST > 260 GOTO close", "    SET A $EBRG", "    ADD A 80", "    FACE A", "    THRUST 75",
-            "    GOTO loop", "close:", "    FACE $EBRG", "    THRUST 90", "    GOTO loop", "dodge:", "    TURN 70", "    WAIT 8"],
-    think(b, w, s) {
-      const a = avoid(b, w, 15, 16); if (a >= 0) return a;
-      if (s.edist > 260) { b.cmd.targetHeading = s.ebrg; b.cmd.throttle = 90; return 11 + (w.tick % 2); }
-      b.cmd.targetHeading = norm360(s.ebrg + 80 * b.mem.side); b.cmd.throttle = 75;
-      return 5 + (w.tick % 4);
-    },
-  },
-  Idle: {
-    lines: ["; IDLE (hard-coded)", "loop:", "    STOP", "    GOTO loop"],
-    think(b, w) { b.cmd.throttle = 0; return 2 + (w.tick % 2); },
-  },
+// ---------- BotASM: compiler (SPEC section 6) ----------
+const MAX_INSTR = 40, STACK_DEPTH = 4, SCAN_RANGE = 600, LOOK_RANGE = 400;
+const READONLY = ["X", "Y", "HEAD", "SPEED", "HP", "HPMAX", "AMMO1", "AMMO2", "CD1", "CD2", "HEAT", "TIME", "ERR",
+  "FOUND", "EDIST", "EBRG", "EHEAD", "EAGE", "RAY", "RAYT", "BUMP", "HIT", "HITBRG"];
+const READONLY_SET = new Set(READONLY);
+// operand kinds: v = value (number/register/$reg), r = writable register A-H, s = slot 1|2, l = label
+const OPS = {
+  THRUST: "v", TURN: "v", FACE: "v", STOP: "",
+  SCAN: "vv", LOOK: "v",
+  FIRE: "s", CEASE: "s", AIM: "sv",
+  SET: "rv", ADD: "rv", SUB: "rv", MUL: "rv", DIV: "rv", MOD: "rv", RND: "rv", BRG: "rvv",
+  GOTO: "l", CALL: "l", RET: "", WAIT: "v",
 };
+const CMP = { "=": (a, b) => a === b, "<>": (a, b) => a !== b, "<": (a, b) => a < b, ">": (a, b) => a > b, "<=": (a, b) => a <= b, ">=": (a, b) => a >= b };
+
+function parseOperand(tok, kind) {
+  if (kind === "l") return /^[A-Za-z_]\w*$/.test(tok) ? { k: "l", name: tok.toLowerCase() } : { err: `"${tok}" is not a valid label name` };
+  if (kind === "s") return tok === "1" || tok === "2" ? { k: "n", v: +tok } : { err: `slot must be 1 or 2, not "${tok}"` };
+  const u = tok.toUpperCase();
+  if (/^[A-H]$/.test(u)) return { k: "r", i: u.charCodeAt(0) - 65 };
+  if (kind === "r") return { err: `"${tok}" is not a writable register (A-H)` };
+  if (/^-?\d+$/.test(tok)) return { k: "n", v: Math.trunc(+tok) };
+  if (u[0] === "$") return READONLY_SET.has(u.slice(1)) ? { k: "$", name: u.slice(1) } : { err: `unknown register ${u}` };
+  return { err: `"${tok}" is not a number or register` };
+}
+
+function compile(source) {
+  const lines = String(source).replace(/\r/g, "").split("\n");
+  const prog = [], labels = {}, errors = [], fixups = [];
+  lines.forEach((raw, li) => {
+    const lineNo = li + 1;
+    let text = raw.split(";")[0].trim();
+    if (!text) return;
+    let m;
+    while ((m = text.match(/^([A-Za-z_]\w*):\s*(.*)$/))) {
+      const name = m[1].toLowerCase();
+      if (labels[name] !== undefined) errors.push({ line: lineNo, msg: `label "${m[1]}" defined twice` });
+      labels[name] = prog.length;
+      text = m[2];
+    }
+    if (!text) return;
+    const toks = text.split(/\s+/), op = toks[0].toUpperCase();
+    if (op === "IF") {
+      if (toks.length !== 6 || toks[4].toUpperCase() !== "GOTO") { errors.push({ line: lineNo, msg: "use: IF a op b GOTO label" }); return; }
+      if (!CMP[toks[2]]) { errors.push({ line: lineNo, msg: `unknown comparison "${toks[2]}" (use = <> < > <= >=)` }); return; }
+      const a = parseOperand(toks[1], "v"), b = parseOperand(toks[3], "v"), l = parseOperand(toks[5], "l");
+      for (const o of [a, b, l]) if (o.err) { errors.push({ line: lineNo, msg: o.err }); return; }
+      prog.push({ op, args: [a, b, l], cmp: toks[2], line: lineNo });
+      fixups.push(prog[prog.length - 1]);
+      return;
+    }
+    const sig = OPS[op];
+    if (sig === undefined) { errors.push({ line: lineNo, msg: `unknown instruction "${toks[0]}"` }); return; }
+    if (toks.length - 1 !== sig.length) { errors.push({ line: lineNo, msg: `${op} takes ${sig.length} operand${sig.length === 1 ? "" : "s"}` }); return; }
+    const args = [];
+    for (let i = 0; i < sig.length; i++) {
+      const o = parseOperand(toks[i + 1], sig[i]);
+      if (o.err) { errors.push({ line: lineNo, msg: o.err }); return; }
+      args.push(o);
+    }
+    prog.push({ op, args, line: lineNo });
+    if (sig.includes("l")) fixups.push(prog[prog.length - 1]);
+  });
+  for (const ins of fixups) for (const a of ins.args) if (a.k === "l") {
+    if (labels[a.name] === undefined) errors.push({ line: ins.line, msg: `label "${a.name}" is not defined` });
+    else a.target = labels[a.name] % Math.max(1, prog.length);
+  }
+  if (prog.length > MAX_INSTR) errors.push({ line: prog[MAX_INSTR].line, msg: `too many instructions: ${prog.length} (max ${MAX_INSTR})` });
+  errors.sort((a, b) => a.line - b.line);
+  return { prog, labels, errors, count: prog.length };
+}
+
+// ---------- BotASM: interpreter ----------
+function readSensor(w, b, name) {
+  const c = b.cpu;
+  switch (name) {
+    case "X": return Math.trunc(b.x);
+    case "Y": return Math.trunc(b.y);
+    case "HEAD": return Math.trunc(b.heading);
+    case "SPEED": return Math.trunc(Math.hypot(b.vx, b.vy));
+    case "HP": return Math.ceil(b.hp);
+    case "HPMAX": return b.d.hpMax;
+    case "AMMO1": return b.ammo[0];
+    case "AMMO2": return b.ammo[1];
+    case "CD1": return 0;
+    case "CD2": return 0;
+    case "HEAT": return 0;
+    case "TIME": return w.tick;
+    case "ERR": return c.err;
+    case "EAGE": return c.lastContact < 0 ? 9999 : Math.min(9999, w.tick - c.lastContact);
+    default: return c.s[name] || 0;   // FOUND EDIST EBRG EHEAD RAY RAYT BUMP HIT HITBRG
+  }
+}
+function val(w, b, o) { return o.k === "n" ? o.v : o.k === "r" ? b.cpu.r[o.i] : readSensor(w, b, o.name); }
+const toInt = v => (Number.isFinite(v) ? Math.trunc(v) : 0) | 0;
+
+function doScan(w, b, dir, width) {
+  const c = b.cpu, e = w.bots[1 - b.idx];
+  width = clamp(width, 1, 45);
+  const centre = norm360(b.heading + dir);
+  let found = 0;
+  if (e.alive) {
+    const dist = Math.hypot(e.x - b.x, e.y - b.y), brg = bearing(b.x, b.y, e.x, e.y);
+    const halfSize = dist > 1 ? Math.atan(e.d.radius / dist) / RAD : 90;
+    if (dist - e.d.radius <= SCAN_RANGE && Math.abs(angDiff(centre, brg)) <= width + halfSize) {
+      const ray = castRay(w, b.x, b.y, brg, SCAN_RANGE + e.d.radius, b);
+      if (ray.type === 3) {
+        found = 1;
+        let d = dist;
+        if (width > 15) d *= 1 + (w.rng() * 2 - 1) * (width / 5) / 100;
+        c.s.EDIST = Math.trunc(d); c.s.EBRG = Math.trunc(brg); c.s.EHEAD = Math.trunc(e.heading);
+        c.lastContact = w.tick;
+      }
+    }
+  }
+  c.s.FOUND = found;
+  b.scanFx = { dir: centre, width, found, tick: w.tick };
+}
+
+function execute(w, b) {
+  const c = b.cpu, P = c.prog;
+  if (!P.length) return;
+  if (c.busy > 0) {
+    c.busy--;
+    if (c.busy === 0 && c.pendingScan) { doScan(w, b, c.pendingScan.dir, c.pendingScan.width); c.pendingScan = null; }
+    return;
+  }
+  const ins = P[c.pc], a = ins.args;
+  c.cur = c.pc;
+  c.pc = (c.pc + 1) % P.length;
+  c.err = 0;
+  const V = i => toInt(val(w, b, a[i]));
+  const setR = (i, v) => { c.r[a[i].i] = toInt(v); };
+  switch (ins.op) {
+    case "THRUST": b.cmd.throttle = clamp(V(0), -100, 100); break;
+    case "TURN": b.cmd.targetHeading = norm360(b.heading + V(0)); break;
+    case "FACE": b.cmd.targetHeading = norm360(V(0)); break;
+    case "STOP": b.cmd.throttle = 0; break;
+    case "SCAN": c.busy = 1; c.pendingScan = { dir: V(0), width: V(1) }; break;
+    case "LOOK": {
+      const r = castRay(w, b.x, b.y, norm360(b.heading + V(0)), LOOK_RANGE, b);
+      c.s.RAY = Math.trunc(r.dist); c.s.RAYT = r.type;
+      b.lookFx = { dir: norm360(b.heading + V(0)), dist: r.dist, tick: w.tick };
+      break;
+    }
+    case "FIRE": case "CEASE": if (!b.spec.weapons[V(0) - 1]) c.err = 1; break;   // weapons fire in milestone 4
+    case "AIM":
+      if (!b.spec.turret || !b.spec.weapons[V(0) - 1]) c.err = 1; else b.cmd.aim = norm360(V(1));
+      break;
+    case "SET": setR(0, V(1)); break;
+    case "ADD": setR(0, c.r[a[0].i] + V(1)); break;
+    case "SUB": setR(0, c.r[a[0].i] - V(1)); break;
+    case "MUL": setR(0, c.r[a[0].i] * V(1)); break;
+    case "DIV": { const d = V(1); if (d === 0) { c.err = 1; setR(0, 0); } else setR(0, c.r[a[0].i] / d); break; }
+    case "MOD": { const d = V(1); if (d === 0) { c.err = 1; setR(0, 0); } else setR(0, c.r[a[0].i] % d); break; }
+    case "RND": { const m = V(1); if (m <= 0) { c.err = 1; setR(0, 0); } else setR(0, Math.floor(w.rng() * m)); break; }
+    case "BRG": setR(0, bearing(b.x, b.y, V(1), V(2))); break;
+    case "GOTO": c.pc = a[0].target; break;
+    case "IF": if (CMP[ins.cmp](V(0), V(1))) c.pc = a[2].target; break;
+    case "CALL": if (c.stack.length >= STACK_DEPTH) c.err = 1; else { c.stack.push(c.pc); c.pc = a[0].target; } break;
+    case "RET": if (!c.stack.length) c.err = 1; else c.pc = c.stack.pop(); break;
+    case "WAIT": c.busy = clamp(V(0), 1, 30) - 1; break;
+  }
+}
+// source line shown as "about to run": the busy instruction, or the next one
+function currentLine(b) {
+  const c = b.cpu;
+  if (!c.prog.length) return 0;
+  return c.busy > 0 ? c.prog[c.cur].line : c.prog[c.pc].line;
+}
 
 // ---------- world ----------
 function makeBot(idx, cfg, x, y) {
@@ -312,17 +557,21 @@ function makeBot(idx, cfg, x, y) {
   const spec = { name: cfg.preset, stats: { ...p.stats }, weapons: [...p.weapons], turret: p.turret };
   const d = derive(spec);
   const h = bearing(x, y, ARENA / 2, ARENA / 2);
+  const comp = compile(cfg.source || "");
   return {
-    idx, spec, d, brain: cfg.brain, x, y, vx: 0, vy: 0, heading: h, turretHeading: h,
+    idx, spec, d, x, y, vx: 0, vy: 0, heading: h, turretHeading: h,
     px: x, py: y, ph: h, pth: h,
     hp: d.hpMax, alive: true, damageDealt: 0,
+    ammo: spec.weapons.map(w => (w ? WEAPONS[w].ammo : 0)).concat([0, 0]).slice(0, 2),
     cmd: { throttle: 0, targetHeading: h, aim: h },
-    throttle: 0, line: 0, mem: { dodge: 0, side: idx === 0 ? 1 : -1 },
-    pending: [], surface: "floor",
+    throttle: 0, pending: [], surface: "floor", bumpAcc: 0,
+    cpu: { prog: comp.errors.length ? [] : comp.prog, pc: 0, cur: 0, busy: 0, err: 0, stack: [], r: new Array(8).fill(0),
+           s: { FOUND: 0, EDIST: 0, EBRG: 0, EHEAD: 0, RAY: 0, RAYT: 0, BUMP: 0, HIT: 0, HITBRG: 0 },
+           lastContact: -1, pendingScan: null },
   };
 }
 
-function createWorld(opts) {   // opts: {seed, map, round, bots:[{preset, brain}, ...]}
+function createWorld(opts) {   // opts: {seed, map, round, bots:[{preset, source}, ...]}
   const mapRng = mulberry32(opts.seed * 2654435761);
   const w = {
     tick: 0, seed: opts.seed, round: opts.round || 1,
@@ -345,7 +594,13 @@ function surfaceAt(w, x, y) {
   return "floor";
 }
 
+// $BUMP bits from the direction of a contact, relative to the heading: 1 front, 2 right, 4 back, 8 left
+function markBump(b, dx, dy) {
+  const rel = angDiff(b.heading, bearing(0, 0, dx, dy));
+  b.bumpAcc |= Math.abs(rel) <= 45 ? 1 : Math.abs(rel) >= 135 ? 4 : rel > 0 ? 2 : 8;
+}
 function pushOut(w, b, nx, ny, pen, cx, cy) {
+  markBump(b, -nx, -ny);
   b.x += nx * pen; b.y += ny * pen;
   const vn = b.vx * nx + b.vy * ny;
   if (vn < 0) {
@@ -384,6 +639,7 @@ function collideBots(w, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy), min = a.d.radius + b.d.radius;
   if (dist >= min || dist < 1e-6) return;
   const nx = dx / dist, ny = dy / dist, ma = a.d.mass, mb = b.d.mass, overlap = min - dist;
+  markBump(a, nx, ny); markBump(b, -nx, -ny);
   a.x -= nx * overlap * mb / (ma + mb); a.y -= ny * overlap * mb / (ma + mb);
   b.x += nx * overlap * ma / (ma + mb); b.y += ny * overlap * ma / (ma + mb);
   const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
@@ -424,35 +680,30 @@ function integrate(w, b) {
   b.x += b.vx * DT; b.y += b.vy * DT;
 }
 
-function senseFor(w, b) {
-  const e = w.bots[1 - b.idx];
-  return { ebrg: bearing(b.x, b.y, e.x, e.y), edist: Math.hypot(e.x - b.x, e.y - b.y), enemy: e };
-}
-
 function step(w) {
   if (w.over) return;
   const live = w.bots.filter(b => b.alive);
   for (const b of w.bots) { b.px = b.x; b.py = b.y; b.ph = b.heading; b.pth = b.turretHeading; }
-  // 1. snapshot
-  const snaps = live.map(b => senseFor(w, b));
-  // 2. script step (hard-coded brains for now)
-  live.forEach((b, i) => {
-    b.line = BRAINS[b.brain].think(b, w, snaps[i]);
-    if (b.spec.turret) b.cmd.aim = snaps[i].ebrg;
-  });
+  // 1-2. snapshot + script step: scripts run before any movement, so both read the start-of-tick state
+  for (const b of live) execute(w, b);
   // 3-4. commands + physics
+  for (const b of live) b.bumpAcc = 0;
   for (const b of live) integrate(w, b);
   if (live.length === 2) collideBots(w, live[0], live[1]);
   for (const b of live) collideStatic(w, b);
+  for (const b of live) b.cpu.s.BUMP = b.bumpAcc;
   // 5. projectiles: milestone 4
   // 6. damage and deaths, all at once
   for (const b of live) {
+    let total = 0;
     for (const p of b.pending) {
       const dmg = Math.max(1, p.amount - b.d.armRed);
-      b.hp = Math.max(0, b.hp - dmg);
+      b.hp = Math.max(0, b.hp - dmg); total += dmg;
       if (p.from) p.from.damageDealt += dmg;
+      b.cpu.s.HITBRG = Math.trunc(bearing(b.x, b.y, p.x, p.y));
       w.events.push({ t: "dmg", bot: b.idx, amount: dmg, x: p.x, y: p.y });
     }
+    b.cpu.s.HIT = Math.ceil(total);
     b.pending.length = 0;
   }
   for (const b of live) if (b.hp <= 0 && b.alive) {
@@ -485,7 +736,8 @@ const ui = {
   running: true, speed: 1, acc: 0, size: 600, dpr: 1, lastT: 0, slowmo: 0, shake: 0,
   fxLevel: 2, shakeOn: true,
   match: null, world: null, roundTimer: 0,
-  cfg: [{ preset: "Scout", brain: "Charger" }, { preset: "Tank", brain: "Circler" }],
+  cfg: [{ preset: "Scout", scriptName: "Circler", source: SCRIPTS.Circler }, { preset: "Tank", scriptName: "Turret", source: SCRIPTS.Turret }],
+  editing: [null, null], bp: [new Set(), new Set()], bpSkip: false, bpMsg: "",
   map: "Pillars", seed: 1 + Math.floor(Math.random() * 99999),
 };
 const fx = { particles: [], numbers: [], rings: [], debris: [], scorches: [], treads: [[], []], flashes: [] };
@@ -663,6 +915,7 @@ function render(alpha, dtReal) {
   // arena border
   glow("#5fffd0", 18); ctx.strokeStyle = "#5fffd0"; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, ARENA - 3, ARENA - 3); noGlow();
 
+  if (ui.fxLevel > 0) for (const b of w.bots) if (b.alive) drawSensors(b);
   for (const b of w.bots) if (b.alive) drawBot(b, alpha);
 
   // particles and fx (additive)
@@ -696,6 +949,32 @@ function render(alpha, dtReal) {
     ctx.fillText("-" + (Math.round(n.v * 10) / 10), n.x, n.y); noGlow();
   }
   ctx.globalAlpha = 1;
+}
+
+// last SCAN cone fades over 0.5 s, last LOOK ray over 0.3 s (sim time, so they stay visible when paused)
+function drawSensors(b) {
+  const w = ui.world, c = COLORS[b.idx];
+  const sf = b.scanFx;
+  if (sf) {
+    const age = (w.tick - sf.tick) / TICK_HZ;
+    if (age < 0.5) {
+      const a = (1 - age / 0.5) * (sf.found ? 0.3 : 0.14);
+      const s0 = (sf.dir - 90 - sf.width) * RAD, s1 = (sf.dir - 90 + sf.width) * RAD;
+      const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, SCAN_RANGE);
+      g.addColorStop(0, hexA(c, a)); g.addColorStop(1, hexA(c, 0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.arc(b.x, b.y, SCAN_RANGE, s0, s1); ctx.closePath(); ctx.fill();
+    }
+  }
+  const lf = b.lookFx;
+  if (lf) {
+    const age = (w.tick - lf.tick) / TICK_HZ;
+    if (age < 0.3) {
+      const ex = b.x + dirX(lf.dir) * lf.dist, ey = b.y + dirY(lf.dir) * lf.dist;
+      ctx.strokeStyle = hexA(c, 0.5 * (1 - age / 0.3)); ctx.lineWidth = 1.2; ctx.setLineDash([4, 5]);
+      ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]);
+      if (lf.dist < LOOK_RANGE) { ctx.fillStyle = hexA(c, 0.8 * (1 - age / 0.3)); ctx.beginPath(); ctx.arc(ex, ey, 3, 0, 7); ctx.fill(); }
+    }
+  }
 }
 
 function drawBot(b, alpha) {
@@ -798,60 +1077,150 @@ function updateFx(dt) {
 }
 
 // ---------- monitors ----------
-function buildMonitors() {
-  ui.world.bots.forEach((b, i) => {
-    const m = $("mon" + i);
-    const opt = (list, sel) => list.map(n => `<option${n === sel ? " selected" : ""}>${n}</option>`).join("");
-    m.innerHTML = `
-      <div class="mon-head">
-        <div class="row"><span class="tag">BOT ${i + 1}</span>
-          <select class="preset" title="Preset">${opt(Object.keys(PRESETS), ui.cfg[i].preset)}</select>
-          <select class="brain" title="Brain">${opt(Object.keys(BRAINS), ui.cfg[i].brain)}</select></div>
-        <div class="hpbar"><div class="hpfill"></div></div>
-        <div class="hptext"></div>
-      </div>
-      <div class="stats"></div>
-      <div class="sec-title">SCRIPT <span class="note">· hard-coded brain, BotASM comes in milestone 2</span></div>
-      <div class="code">${BRAINS[b.brain].lines.map((l, n) => {
-        const [code, cm] = l.split(";");
-        const html = esc(code) + (cm !== undefined ? `<span class="cm">;${esc(cm)}</span>` : "");
-        return `<div class="line"><span class="ln">${n + 1}</span><span>${html}</span></div>`;
-      }).join("")}</div>
-      <div class="sec-title">REGISTERS</div>
-      <div class="regs"></div>`;
-    m.querySelector(".preset").onchange = e => { ui.cfg[i].preset = e.target.value; newMatch(); };
-    m.querySelector(".brain").onchange = e => { ui.cfg[i].brain = e.target.value; newMatch(); };
-    const d = b.d, s = b.spec.stats;
-    const cells = [["Class", d.cls], ["Mass", d.mass + " kg"], ["Speed", d.topSpeed.toFixed(0) + " u/s"], ["Accel", d.accel.toFixed(0) + " u/s²"],
-      ["Turn", d.turnRate.toFixed(0) + " °/s"], ["Dmg×", d.dmgMul.toFixed(2)], ["Armour", "−" + d.armRed.toFixed(1)],
-      ["Stats", `${s.SPD}/${s.ACC}/${s.TRN}/${s.ARM}/${s.PWR}`]];
-    m.querySelector(".stats").innerHTML = cells.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join("") +
-      `<span class="k">Weapons</span><span class="v" style="grid-column: span 3">${b.spec.weapons.map(id => WEAPONS[id].name).join(" + ")}${b.spec.turret ? " (turret)" : ""}</span>`;
-    b.ui = { hp: m.querySelector(".hpfill"), hpt: m.querySelector(".hptext"), lines: [...m.querySelectorAll(".line")], regs: m.querySelector(".regs"), lastLine: -1 };
-  });
+const STORE_KEY = "kba.v2";
+function saveCfg() { try { localStorage.setItem(STORE_KEY, JSON.stringify({ cfg: ui.cfg, map: ui.map })); } catch (e) { /* storage unavailable */ } }
+function loadCfg() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+    if (!s) return;
+    if (Array.isArray(s.cfg)) s.cfg.slice(0, 2).forEach((c, i) => {
+      if (c && PRESETS[c.preset] && typeof c.source === "string" && !compile(c.source).errors.length) ui.cfg[i] = { preset: c.preset, scriptName: String(c.scriptName || "custom"), source: c.source };
+    });
+    if (MAPS[s.map]) ui.map = s.map;
+  } catch (e) { /* ignore bad data */ }
 }
-function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+const SENSOR_REGS = ["FOUND", "EDIST", "EBRG", "EHEAD", "EAGE", "RAY", "RAYT", "BUMP", "HIT", "HITBRG", "X", "Y", "HEAD", "SPEED", "HP", "AMMO1", "AMMO2", "ERR", "TIME"];
+
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function hlLine(raw) {
+  const k = raw.indexOf(";"), code = k < 0 ? raw : raw.slice(0, k), cm = k < 0 ? "" : raw.slice(k);
+  const m = code.match(/^(\s*)([A-Za-z_]\w*:)(.*)$/);
+  const body = m ? m[1] + `<span class="lb">${esc(m[2])}</span>` + esc(m[3]) : esc(code);
+  return body + (cm ? `<span class="cm">${esc(cm)}</span>` : "");
+}
+
+function buildMonitors() { [0, 1].forEach(buildMonitor); }
+function buildMonitor(i) {
+  const b = ui.world.bots[i], cfg = ui.cfg[i], m = $("mon" + i), ed = ui.editing[i];
+  const opt = (list, sel) => list.map(n => `<option${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
+  const lib = Object.keys(SCRIPTS);
+  const comp = compile(cfg.source);
+  const d = b.d, s = b.spec.stats;
+  const cells = [["Class", d.cls], ["Mass", d.mass + " kg"], ["Speed", d.topSpeed.toFixed(0) + " u/s"], ["Accel", d.accel.toFixed(0) + " u/s²"],
+    ["Turn", d.turnRate.toFixed(0) + " °/s"], ["Dmg×", d.dmgMul.toFixed(2)], ["Armour", "−" + d.armRed.toFixed(1)], ["Stats", `${s.SPD}/${s.ACC}/${s.TRN}/${s.ARM}/${s.PWR}`]];
+  let body;
+  if (ed) {
+    body = `<div class="editor"><textarea spellcheck="false" wrap="off"></textarea><div class="errs"></div></div>`;
+  } else {
+    const srcLines = cfg.source.replace(/\r/g, "").split("\n");
+    const insLines = new Set(comp.prog.map(p => p.line));
+    body = `<div class="code">${srcLines.map((l, n) => {
+      const ln = n + 1, isI = insLines.has(ln);
+      return `<div class="line${isI ? " ins" : ""}${ui.bp[i].has(ln) ? " bp" : ""}" data-ln="${ln}"><span class="ln" title="${isI ? "Click: toggle breakpoint" : ""}">${ln}</span><span>${hlLine(l) || " "}</span></div>`;
+    }).join("")}</div>`;
+  }
+  m.innerHTML = `
+    <div class="mon-head">
+      <div class="row"><span class="tag">BOT ${i + 1}</span>
+        <select class="preset" title="Chassis preset">${opt(Object.keys(PRESETS), cfg.preset)}</select>
+        <select class="script" title="Load a script from the library">${lib.includes(cfg.scriptName) ? "" : `<option selected>${esc(cfg.scriptName)}</option>`}${opt(lib, cfg.scriptName)}</select></div>
+      <div class="hpbar"><div class="hpfill"></div></div>
+      <div class="hptext"></div>
+    </div>
+    <div class="stats">${cells.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join("")}<span class="k">Weapons</span><span class="v" style="grid-column: span 3">${b.spec.weapons.map(id => WEAPONS[id].name).join(" + ")}${b.spec.turret ? " (turret)" : ""}</span></div>
+    <div class="sec-title"><span class="grow">SCRIPT <span class="note">· ${ed ? "editing" : esc(cfg.scriptName)} · <span class="cnt">${comp.count}</span>/${MAX_INSTR}</span></span>
+      ${ed ? `<button class="apply">Apply</button><button class="cancel">Cancel</button>` : `<button class="edit">Edit</button>`}</div>
+    ${body}
+    <div class="sec-title">REGISTERS</div>
+    <div class="regs gp"></div>
+    <div class="regs sn"></div>`;
+  m.querySelector(".preset").onchange = e => { cfg.preset = e.target.value; saveCfg(); newMatch(); };
+  m.querySelector(".script").onchange = e => {
+    const name = e.target.value;
+    if (!SCRIPTS[name]) return;
+    if (ed) { ed.text = SCRIPTS[name]; ed.name = name; m.querySelector("textarea").value = ed.text; checkEditor(i); return; }
+    cfg.scriptName = name; cfg.source = SCRIPTS[name]; ui.bp[i].clear(); saveCfg(); newMatch();
+  };
+  if (ed) {
+    const ta = m.querySelector("textarea");
+    ta.value = ed.text;
+    ta.oninput = () => { ed.text = ta.value; ed.name = "custom"; checkEditor(i); };
+    ta.onkeydown = e => {
+      if (e.key === "Tab") { e.preventDefault(); const p = ta.selectionStart; ta.setRangeText("    ", p, ta.selectionEnd, "end"); ta.oninput(); }
+      e.stopPropagation();
+    };
+    m.querySelector(".apply").onclick = () => {
+      const c = compile(ed.text);
+      if (c.errors.length) { checkEditor(i); return; }
+      cfg.source = ed.text; cfg.scriptName = ed.name; ui.editing[i] = null; ui.bp[i].clear(); saveCfg(); newMatch();
+    };
+    m.querySelector(".cancel").onclick = () => { ui.editing[i] = null; buildMonitor(i); };
+    checkEditor(i);
+    ta.focus();
+  } else {
+    m.querySelector(".edit").onclick = () => { ui.editing[i] = { text: cfg.source, name: cfg.scriptName }; buildMonitor(i); };
+    m.querySelectorAll(".line.ins .ln").forEach(el => el.onclick = () => {
+      const row = el.parentElement, ln = +row.dataset.ln;
+      if (ui.bp[i].has(ln)) ui.bp[i].delete(ln); else ui.bp[i].add(ln);
+      row.classList.toggle("bp", ui.bp[i].has(ln));
+    });
+  }
+  const lineEl = {};
+  m.querySelectorAll(".line").forEach(el => { lineEl[+el.dataset.ln] = el; });
+  b.ui = { hp: m.querySelector(".hpfill"), hpt: m.querySelector(".hptext"), lineEl, gp: m.querySelector(".regs.gp"), sn: m.querySelector(".regs.sn"), lastLine: -1, prev: {} };
+  updateMonitors();
+}
+function checkEditor(i) {
+  const m = $("mon" + i), ed = ui.editing[i]; if (!ed) return;
+  const c = compile(ed.text), box = m.querySelector(".errs");
+  m.querySelector(".cnt").textContent = c.count;
+  box.classList.toggle("ok", !c.errors.length);
+  box.innerHTML = c.errors.length ? c.errors.map(e => `<div>line ${e.line}: ${esc(e.msg)}</div>`).join("") : "OK · Apply restarts the match";
+  m.querySelector(".apply").disabled = c.errors.length > 0;
+}
 
 let monAccum = 0;
-function updateMonitors(force) {
+function updateMonitors() {
   const w = ui.world;
   for (const b of w.bots) {
     const u = b.ui; if (!u) continue;
     u.hp.style.width = (100 * b.hp / b.d.hpMax) + "%";
     u.hpt.textContent = `HP ${Math.ceil(b.hp)}/${b.d.hpMax}${b.alive ? "" : "  DESTROYED"}`;
-    if (u.lastLine !== b.line) {
-      if (u.lines[u.lastLine]) u.lines[u.lastLine].classList.remove("cur");
-      if (u.lines[b.line]) { u.lines[b.line].classList.add("cur"); u.lines[b.line].scrollIntoView({ block: "nearest" }); }
-      u.lastLine = b.line;
+    const ln = currentLine(b);
+    if (u.lastLine !== ln) {
+      if (u.lineEl[u.lastLine]) u.lineEl[u.lastLine].classList.remove("cur");
+      const el = u.lineEl[ln];
+      if (el) { el.classList.add("cur"); el.scrollIntoView({ block: "nearest" }); }
+      u.lastLine = ln;
     }
-    const e = w.bots[1 - b.idx];
-    const regs = [["$X", b.x.toFixed(0)], ["$Y", b.y.toFixed(0)], ["$HEAD", b.heading.toFixed(0)], ["$SPEED", Math.hypot(b.vx, b.vy).toFixed(0)],
-      ["$HP", Math.ceil(b.hp)], ["$THR", b.throttle], ["$EBRG", bearing(b.x, b.y, e.x, e.y).toFixed(0)], ["$EDIST", Math.hypot(e.x - b.x, e.y - b.y).toFixed(0)],
-      ["$TIME", w.tick], ["SURF", b.surface]];
-    u.regs.innerHTML = regs.map(([k, v]) => `<span><span class="k">${k}</span> ${v}</span>`).join("");
+    const cell = (k, v) => { const ch = u.prev[k] !== undefined && u.prev[k] !== v; u.prev[k] = v; return `<span${ch ? ' class="chg"' : ""}><span class="k">${k}</span> ${v}</span>`; };
+    u.gp.innerHTML = b.cpu.r.map((v, n) => cell(String.fromCharCode(65 + n), v)).join("");
+    u.sn.innerHTML = SENSOR_REGS.map(k => cell("$" + k, readSensor(w, b, k))).join("");
   }
   const t = Math.max(0, ROUND_TICKS - w.tick) / TICK_HZ;
-  $("info").textContent = `Round ${ui.match.round}/3 · ${ui.match.score[0]}–${ui.match.score[1]} · ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")} · tick ${w.tick}`;
+  $("info").textContent = `Round ${ui.match.round}/3 · ${ui.match.score[0]}–${ui.match.score[1]} · ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")} · tick ${w.tick}` +
+    (ui.bpMsg && !ui.running ? " · ⏸ " + ui.bpMsg : "");
+}
+
+// ---------- breakpoints ----------
+function breakpointHit(w) {
+  for (const b of w.bots) {
+    const c = b.cpu;
+    if (!b.alive || !c.prog.length || c.busy > 0) continue;
+    const ln = c.prog[c.pc].line;
+    if (ui.bp[b.idx].has(ln)) return `Bot ${b.idx + 1} line ${ln}`;
+  }
+  return null;
+}
+// one guarded tick; returns false when a breakpoint stopped the run
+function guardedStep() {
+  if (!ui.bpSkip) {
+    const hit = breakpointHit(ui.world);
+    if (hit) { ui.bpMsg = hit; setRunning(false); ui.acc = 0; updateMonitors(); return false; }
+  }
+  ui.bpSkip = false; ui.bpMsg = "";
+  stepAndObserve();
+  return true;
 }
 
 // ---------- main loop ----------
@@ -862,13 +1231,13 @@ function frame(t) {
   if (ui.running && !w.over) {
     if (ui.speed === "max") {
       const t0 = performance.now();
-      while (!w.over && performance.now() - t0 < 12) stepAndObserve();
+      while (ui.running && !w.over && performance.now() - t0 < 12) if (!guardedStep()) break;
       ui.acc = 0;
     } else {
       const slow = ui.slowmo > 0 ? 0.25 : 1;
       ui.acc += dtReal * ui.speed * slow;
       let n = 0;
-      while (ui.acc >= DT && !w.over && n < 40) { stepAndObserve(); ui.acc -= DT; n++; }
+      while (ui.running && ui.acc >= DT && !w.over && n < 40) { if (!guardedStep()) break; ui.acc -= DT; n++; }
       if (ui.slowmo > 0) ui.slowmo -= dtReal * ui.speed * slow;
     }
   }
@@ -885,16 +1254,25 @@ function frame(t) {
 }
 
 // ---------- controls ----------
-function setRunning(r) { ui.running = r; $("btnRun").textContent = r ? "Pause" : "Run"; $("btnRun").classList.toggle("on", !r); }
-function stepTicks(n) { setRunning(false); for (let i = 0; i < n && !ui.world.over; i++) stepAndObserve(); ui.acc = 0; updateMonitors(); }
+function setRunning(r) {
+  if (r && !ui.running) ui.bpSkip = true;   // resuming from a breakpoint runs that line
+  ui.running = r; $("btnRun").textContent = r ? "Pause" : "Run"; $("btnRun").classList.toggle("on", !r);
+}
+function stepTicks(n) {
+  setRunning(false);
+  ui.bpSkip = true;
+  for (let i = 0; i < n && !ui.world.over; i++) if (!guardedStep()) break;
+  ui.acc = 0; updateMonitors();
+}
 function init() {
+  loadCfg();
   $("selMap").innerHTML = Object.keys(MAPS).map(n => `<option${n === ui.map ? " selected" : ""}>${n}</option>`).join("");
   $("inSeed").value = ui.seed;
   $("btnRun").onclick = () => setRunning(!ui.running);
   $("btnStep").onclick = () => stepTicks(1);
   $("btnStep10").onclick = () => stepTicks(10);
   $("selSpeed").onchange = e => { ui.speed = e.target.value === "max" ? "max" : +e.target.value; };
-  $("selMap").onchange = e => { ui.map = e.target.value; newMatch(); };
+  $("selMap").onchange = e => { ui.map = e.target.value; saveCfg(); newMatch(); };
   $("inSeed").onchange = e => { ui.seed = clamp(Math.floor(+e.target.value) || 1, 1, 999999); e.target.value = ui.seed; newMatch(); };
   $("btnDice").onclick = () => { ui.seed = 1 + Math.floor(Math.random() * 999999); $("inSeed").value = ui.seed; newMatch(); };
   $("btnNew").onclick = () => newMatch();
