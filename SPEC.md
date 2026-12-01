@@ -1,6 +1,6 @@
 # Killer Bots Arena — Draft Specifications
 
-Spec version v000.1 · 1 Dec 2026 · draft
+Spec version v006.0 · 1 Dec 2026 · draft (game milestones 1–7 done)
 
 ## 1. Concept
 
@@ -162,7 +162,7 @@ b) `SCAN` width is the half-angle of the cone, 1–45°; a cone wider than 15° 
 
 c) Walls, pillars and crates block both `SCAN` and `LOOK`; mud and oil do not.
 
-d) Enemy mines are seen only by `LOOK`, within 120 u.
+d) Mines (the enemy's and your own) are seen only by `LOOK`, within 120 u (v006.0 fix: before, `LOOK` never reported them).
 
 e) `$EBRG`, `$EDIST` and `$EHEAD` keep their last values after contact is lost; `$EAGE` grows every step, so scripts can decide when the information is too old.
 
@@ -259,6 +259,18 @@ b) No instruction can take more than its listed steps, so a script can never sta
 c) An EMP freeze skips the frozen bot's script steps; its chassis keeps the last throttle and heading target.
 
 d) Randomness (`RND`, gun spread, scan noise, map generator) comes from one seeded generator per match, so a replay is exact.
+
+e) The same holds across browsers (since v006.0): the simulation computes sine, arctangent and distances with its own functions built only from + − × ÷ and square root, which IEEE 754 makes bit-identical in every JavaScript engine (the built-in `Math.sin`, `Math.atan2` and `Math.hypot` may differ in the last bit between browsers, and one bit was enough to change a winner).
+
+**Sudden death** (optional, on by default, see section 9 d)
+
+a) From 90 s (tick 2700) all four arena edges move inward by 2 u/s, so by the 120 s time-out the arena is 680 × 680 u (60 u lost on every side).
+
+b) The moving edges are ordinary arena edges: they push bots inward (they win over obstacles, a bot can be squeezed against a pillar), they stop `LOOK`, `SCAN` and shots, and they count as type 1 (wall) for `$RAYT`.
+
+c) Shots and mines left outside the closing walls are removed; a mine dropped near a wall is placed inside them.
+
+d) The renderer shows a blinking dashed line where the walls will stop and a countdown from 80 s, then the closing walls as a glowing red edge with chevrons over a striped hazard zone.
 
 **Playback controls**
 
@@ -359,6 +371,28 @@ b) Rendering runs at display refresh (60 fps or more), interpolating between the
 
 c) Effects quality Off / Low / High with a 1500-particle cap; screen shake and scanlines can be turned off separately.
 
+d) Damage numbers that land within about 0.3 s on the same bot are added into one number (continuous weapons would otherwise stack unreadable numbers); bigger totals are drawn larger.
+
+### 8.3 Sound
+
+All sound effects are synthesised with the Web Audio API (oscillators and filtered noise, no audio files), driven by the same simulation events as the visual effects, so they never affect the match.
+
+| Event | Sound |
+| --- | --- |
+| Machine gun | short filtered noise crack with a low click |
+| Cannon | deep falling boom plus a sharp crack |
+| Rockets | rising whoosh |
+| Laser | continuous buzzing hum while the beam is on, pitch rising with heat |
+| Flamethrower | continuous roar while it fires |
+| Explosions (rockets, mines, destroyed bot) | noise burst with a sub-bass thump, bigger for a destroyed bot |
+| EMP | descending warbling zap |
+| Hits | metallic tick, louder for bigger hits |
+| Saw, shield, ramming, scraping, mine drop, crate destroyed | grind, shimmer, thud, scrape, double click, crunch |
+| Round start / round end / match end | rising arpeggio / falling chime / short fanfare |
+| Sudden death | 5 countdown beeps from 85 s, then a siren at 90 s |
+
+Rules: sounds are panned left/right by the bot's x position; each sound type is rate-limited so ×2 and ×4 playback stay listenable; nothing plays at Max speed; a volume slider and a mute toggle (key M) sit in the control bar and are remembered. Browsers only start audio after the first click or key press.
+
 ### 8.2 Bot builder and bot files
 
 The **Build** button in a monitor opens the builder: name (max 16 characters), the five stats as sliders that cannot exceed the 20-point budget, two weapon slots (empty allowed, duplicates allowed, max one EMP), turret on/off, live derived values and a hull preview. **Apply** restarts the match; presets are just starting points.
@@ -390,7 +424,7 @@ b) A round is won by destroying the enemy; a double kill in the same tick is a d
 
 c) At time-out the winner is the bot with the higher HP percentage; if equal, the one that dealt more damage; if still equal, a draw.
 
-d) Optional sudden death: from 90 s the walls close in by 2 u/s on every side.
+d) Optional sudden death: from 90 s the walls close in by 2 u/s on every side (details in section 7). On by default; the **Sudden death** checkbox in the control bar (restarts the match) and in the tournament settings switches it.
 
 e) Bots swap spawn corners between rounds; scripts and loadouts cannot change during a match.
 
@@ -406,7 +440,9 @@ d) Ammo caps and cooldowns: stop one-weapon spam and reward a second weapon.
 
 e) SCAN cost (2 steps) and noise: how expensive information is.
 
-f) Tournament tool (done in v005.0, **Tournament** button): plays every chosen entrant against every other on the chosen maps and seeds, from both corners, and shows win %, W/L/D, average damage and a head-to-head table; target: no preset above 65% overall (v005.0: Tank ~75%, so not reached yet).
+f) Tournament tool (done in v005.0, **Tournament** button): plays every chosen entrant against every other on the chosen maps and seeds, from both corners, and shows win %, W/L/D, average damage and a head-to-head table; target: no preset above 65% overall.
+
+g) v006.0 reached the target with better library scripts only (no number changed): the Scout's default is now **Skirmisher** (shoots from 140–300 u while backing off, spirals in from afar so shells miss, EMP and sidestep when crowded) and **Sniper** zigzags in instead of crawling under fire. Over 1800 games (5 maps × 30 seeds, both corners): Scout 40%, Sniper 36%, Brawler 47%, Tank 63% (v005.0: 14 / 20 / 72 / 74%). The Sniper still almost never beats the Tank (about 3%, the Tank wins 77%, the rest are draws): cannon and rockets outrange the laser.
 
 **Decisions taken** (1 Dec 2026)
 
@@ -428,4 +464,4 @@ e) CPU-speed stat: not for now; every bot runs one step per tick.
 4. Weapons, projectiles, damage, match rules.
 5. Bot editor (stats, loadout, script) with the 4 presets and save/load to JSON.
 6. Tournament mode and the first balancing pass.
-7. Maps, sudden death, sound and visual polish.
+7. Maps, sudden death, sound and visual polish (done in v006.0).

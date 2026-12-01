@@ -1,7 +1,7 @@
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const sim = src.split('// ==SIM START==')[1].split('\n').slice(1).join('\n').split('// ==SIM END==')[0];
-const A = new Function(sim + '\nreturn {compile, createWorld, step, execute, SCRIPTS, PRESETS, MAPS, currentLine};')();
+const A = new Function(sim + '\nreturn {compile, createWorld, step, execute, SCRIPTS, PRESETS, MAPS, currentLine, dirX, dirY};')();
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
 for (const [n, s] of Object.entries(A.SCRIPTS)) { const c = A.compile(s); console.log(n, c.count, 'instr', c.errors); ok(!c.errors.length, n); }
 const errs = s => A.compile(s).errors.map(e => e.line + ':' + e.msg);
@@ -29,6 +29,10 @@ ok(w.bots[0].cpu.r[0] === 1, 'scan finds enemy straight ahead (bots face centre,
 w = run('SCAN 180 10\nSET A $FOUND', 3, w => { w.bots[1].x = 400; w.bots[1].y = 400; }); ok(w.bots[0].cpu.r[0] === 0, 'scan behind misses');
 w = run('LOOK 0\nSET A $RAY\nSET B $RAYT', 3, w => { w.bots[1].x = 300; w.bots[1].y = 500; }); console.log('look', w.bots[0].cpu.r[0], w.bots[0].cpu.r[1]); ok(w.bots[0].cpu.r[1] === 3, 'look sees bot');
 w = run('LOOK 180\nSET B $RAYT', 2); ok(w.bots[0].cpu.r[1] === 1, 'look behind sees wall');
+w = run('LOOK 0\nSET A $RAY\nSET B $RAYT', 3, w => { const b = w.bots[0]; w.mines.push({ owner: 1, x: b.x + A.dirX(b.heading) * 100, y: b.y + A.dirY(b.heading) * 100, arm: 0, dmg: 35 }); });
+console.log('look mine', w.bots[0].cpu.r.slice(0, 2)); ok(w.bots[0].cpu.r[1] === 4 && Math.abs(w.bots[0].cpu.r[0] - 94) <= 1, 'look sees a mine at 100 u');
+w = run('LOOK 0\nSET B $RAYT', 2, w => { const b = w.bots[0]; w.mines.push({ owner: 1, x: b.x + A.dirX(b.heading) * 200, y: b.y + A.dirY(b.heading) * 200, arm: 0, dmg: 35 }); });
+ok(w.bots[0].cpu.r[1] !== 4, 'look does not see a mine at 200 u');
 w = run('CALL s\nSET A 9\nGOTO e\ns: SET B 4\nRET\ne: STOP', 5); ok(w.bots[0].cpu.r[0] === 9 && w.bots[0].cpu.r[1] === 4, 'call/ret');
 w = run('r: CALL r', 6); ok(w.bots[0].cpu.err === 1, 'stack overflow err');
 w = run('AIM 1 90', 1); ok(w.bots[0].cpu.err === 1, 'aim without turret');
