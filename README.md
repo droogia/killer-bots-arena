@@ -27,7 +27,7 @@ or open `killer-bots-arena.html` locally in Chrome, Edge or Firefox. No install,
 | Hover an instruction or register | help tooltip (what it does, how many steps it takes) |
 | Tournament | play every entrant (presets and your two bots) against every other, headless, and show win rates and a head-to-head table |
 
-Scripts, presets, map, sudden death and sound settings are remembered in the browser. The BotASM reference is in [SPEC.md](SPEC.md) section 6.
+Scripts, presets, map, sudden death and sound settings are remembered in the browser. The full BotASM reference is **[BOTASM.md](BOTASM.md)** (also the **Manual** link above each script); the design is in [SPEC.md](SPEC.md).
 
 ## Status
 
@@ -54,6 +54,7 @@ Balance: the v005.0 number pass got the Tank from 92% to ~75%; v006.0 reached th
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| v006.1 | 2026-12-01 | BotASM reference manual (BOTASM.md), Manual link in the monitors, doc test |
 | v006.0 | 2026-12-01 | Milestone 7: sudden death, Web Audio sound effects, visual polish; Skirmisher script and better Sniper script (no preset above 65%); `LOOK` now sees mines; same seed = same fight in every browser |
 | v005.0 | 2026-12-01 | Milestone 6: tournament mode, balancing pass, BotASM help tooltips |
 | v004.0 | 2026-12-01 | Milestone 5: bot builder, save/load bots as JSON |

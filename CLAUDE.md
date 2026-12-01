@@ -17,6 +17,7 @@ Read these first: `SPEC.md` (the design), `NOTES.md` (code structure, convention
 - Version bump = `<title>`, the `<small>` in the control bar, the README version table (format `v005.0`).
 - The simulation core (between `// ==SIM START==` and `// ==SIM END==`) must stay deterministic: no DOM, no `Math.random`, fixed 30 ticks/s; cosmetic effects use `Math.random` outside it.
 - Keep `SPEC.md` in sync when numbers or rules change.
+- Keep `BOTASM.md` (the BotASM reference manual) in sync with every change to the language, registers, weapons' script behaviour, error messages or library scripts, and bump its "Language version" with the game version. `tests/doctest.js` (part of `run-all.sh`) fails when it drifts.
 
 ## Before and after changes
 

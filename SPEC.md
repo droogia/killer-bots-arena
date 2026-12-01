@@ -168,7 +168,7 @@ e) `$EBRG`, `$EDIST` and `$EHEAD` keep their last values after contact is lost; 
 
 ## 6. Script language (BotASM)
 
-Scripts are written in a tiny assembly-like language, one instruction per line, so the monitor can highlight exactly which line ran in each step.
+Scripts are written in a tiny assembly-like language, one instruction per line, so the monitor can highlight exactly which line ran in each step. This section is the design; the full user reference with exact behaviour, recipes and error messages is [BOTASM.md](BOTASM.md).
 
 **Syntax**
 

@@ -6,6 +6,7 @@ Handoff notes for whoever continues the work. The design source of truth is [SPE
 
 - Work only on `main`, no branches.
 - One self-contained HTML file, always named `killer-bots-arena.html` (no version in the filename, so bookmarks and reloads keep working). The version lives in the `<title>`, the `<small>` in the control bar and the README version table. `index.html` is the GitHub Pages entry point and just redirects to it.
+- The player's BotASM reference is [BOTASM.md](BOTASM.md): update it in the same commit as any language, register, weapon-behaviour, error-message or library-script change, and bump its "Language version" with the game version; `tests/doctest.js` checks it (every `botasm` code block must compile, so keep examples complete and under 40 instructions). The game links to it on GitHub from the **Manual** link in each monitor.
 - `localStorage` key `kba.v6` stores scripts, presets, map, sudden death on/off, volume and mute; bump the key when the format changes (no compatibility needed during development).
 - Readability matters: the owner uses 4K monitors at 150 % scaling. Keep code/register text ≥ 16 px, other text ≥ 14 px (`--fs`, `--fs-code` CSS variables).
 - During development, no backward compatibility is needed for saved files or JSON formats.
