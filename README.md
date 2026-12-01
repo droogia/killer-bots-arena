@@ -9,7 +9,7 @@ Pick stats from a 20-point budget, choose up to 2 weapons, write the script, pre
 ## How to run
 
 Play online: **https://droogia.github.io/killer-bots-arena/** (always opens the latest version),
-or open `killer-bots-arena-v002_0.html` locally in Chrome, Edge or Firefox. No install, no server.
+or open `killer-bots-arena.html` locally in Chrome, Edge or Firefox. No install, no server.
 
 | Key / control | Action |
 | --- | --- |
@@ -26,23 +26,25 @@ Scripts, presets and the map are remembered in the browser. The BotASM reference
 
 ## Status
 
-Milestones 1–3 of 7 done (see [SPEC.md](SPEC.md)):
+Milestones 1–4 of 7 done (see [SPEC.md](SPEC.md)):
 
-- Arena 800 × 800 u with 5 maps (Open, Pillars, Crates, Bunkers, seeded Random), mud and oil
+- Arena 800 × 800 u with 5 maps (Open, Pillars, Crates, Bunkers, seeded Random), mud, oil, destructible crates
 - Stat budget and derived values for the 4 presets (Scout, Sniper, Brawler, Tank)
 - Momentum physics, collisions, ramming damage, best-of-3 rounds
-- **BotASM** compiler and interpreter: all instructions of SPEC section 6, 40-instruction limit, errors at load time
-- Sensors: `SCAN` radar cone (2 steps, noise on wide cones), `LOOK` range finder, `$BUMP`, `$HIT`/`$HITBRG`
-- Monitors: live listing with the line about to run, registers A–H and sensor registers (changed values glow), script editor, breakpoints
-- Script library: Hunter, Circler, Turret, Idle
-- Neon rendering with radar cones, look rays, tread marks, sparks, explosions, screen shake, slow motion on the kill
+- **BotASM** compiler and interpreter (SPEC section 6), 40-instruction limit, errors at load time
+- Sensors: `SCAN` radar cone, `LOOK` range finder (sees mines within 120 u), `$BUMP`, `$HIT`/`$HITBRG`
+- **Weapons**: machine gun, cannon (recoil), laser (heat/overheat), steering rockets (splash), mines, flamethrower (burning), saw, EMP (freezes the enemy's script), shield; ammo, cooldowns, turret aiming
+- Monitors: live listing, registers, weapon status, script editor, breakpoints, FROZEN glitch during an EMP
+- Script library: Hunter, Kiter, Sniper, Turret, Idle (each preset loads its own)
+- Neon effects: tracers, shells, rocket trails, laser beams, flames, explosions, shield shimmer, EMP crackle, smoke and sparks on damaged bots
 
-Weapons don't fire yet (milestone 4): `FIRE` is accepted but does nothing, so bots fight by ramming.
+Not balanced yet (milestone 6): in a first 600-match test with the library scripts the Tank wins most fights.
 
 ## Version history
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| v003.0 | 2026-12-01 | Milestone 4: weapons, projectiles, EMP, shield, destructible crates; file renamed to `killer-bots-arena.html` |
 | v002.0 | 2026-12-01 | Milestones 2–3: BotASM interpreter, sensors, script editor, breakpoints, index.html for Pages |
 | v001.0 | 2026-12-01 | Milestone 1: arena, physics, hard-coded bots, rendering |
 | v000.1 | 2026-12-01 | Draft specification (SPEC.md) |

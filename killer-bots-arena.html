@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Killer Bots Arena v002.0</title>
+<title>Killer Bots Arena v003.0</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
@@ -40,6 +40,16 @@
   .hpbar { margin-top: .5em; height: .7em; border-radius: .35em; border: 1px solid color-mix(in srgb, var(--bc) 60%, transparent); overflow: hidden; }
   .hpfill { height: 100%; width: 100%; background: var(--bc); box-shadow: 0 0 10px var(--bc); transition: width .12s; }
   .hptext { margin-top: .3em; font-family: Consolas, "Cascadia Mono", monospace; color: #bfe; }
+  .wst { margin-top: .25em; display: flex; flex-wrap: wrap; gap: .1em 1.1em; font-family: Consolas, "Cascadia Mono", monospace; color: #bfe; }
+  .wst .fire { color: #fff; text-shadow: 0 0 8px var(--bc); }
+  .wst .cd { color: #8ab; }
+  .wst .hot { color: #ff7050; }
+  .monitor .frz { display: none; position: absolute; inset: 0; z-index: 2; align-items: center; justify-content: center; pointer-events: none;
+    font: 800 2.4em Consolas, monospace; letter-spacing: .25em; color: #9fe0ff; text-shadow: 0 0 18px #3af;
+    background: repeating-linear-gradient(0deg, rgba(60,160,255,.10) 0 2px, transparent 2px 6px); }
+  .monitor.frozen .frz { display: flex; }
+  .monitor.frozen .code, .monitor.frozen .regs { animation: glitch .14s steps(2) infinite; filter: hue-rotate(150deg) saturate(1.5); }
+  @keyframes glitch { 0% { transform: translate(0, 0); } 50% { transform: translate(-3px, 1px); } 100% { transform: translate(2px, -1px); } }
   .stats { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: .15em .6em; padding: .5em .8em;
     border-bottom: 1px solid var(--line); font-family: Consolas, "Cascadia Mono", monospace; }
   .stats .k { color: var(--ph-dim); }
@@ -100,7 +110,7 @@
     <section class="monitor scan" id="mon1" style="--bc: var(--c2)"></section>
   </div>
   <div id="bar">
-    <span class="title">KILLER BOTS ARENA<small>v002.0</small></span>
+    <span class="title">KILLER BOTS ARENA<small>v003.0</small></span>
     <div class="grp">
       <button id="btnRun" title="Space">Pause</button>
       <button id="btnStep" title="S">Step</button>
@@ -148,6 +158,19 @@ const WEAPONS = {   // ammo: -1 = unlimited (flamethrower: seconds of fuel)
   SHD: { name: "Shield",       mass: 30, mount: "arc",  ammo: -1 },
 };
 const TURRETABLE = new Set(["MG", "CAN", "LAS", "RKT", "FLM"]);
+// combat numbers from SPEC section 4; times in ticks (30 per second), damage before multiplier and armour
+const WSTATS = {
+  MG:  { dmg: 4,  cd: 4,  range: 300, speed: 600, spread: 4 },
+  CAN: { dmg: 30, cd: 45, range: 450, speed: 400, recoil: 110 },
+  LAS: { dps: 12, range: 350, heatUp: 45, coolDown: 60 },
+  RKT: { dmg: 25, cd: 60, range: 500, speed: 250, splash: 40, steer: 60, cone: 30 },
+  MIN: { dmg: 35, cd: 30, arm: 30, maxField: 4, splash: 30, trigger: 10 },
+  FLM: { dps: 15, range: 90, cone: 15, fuel: 300, burnDps: 3, burnTicks: 60 },
+  SAW: { dmg: 20, cd: 15, arc: 45 },
+  EMP: { cd: 300, range: 150, freeze: 30 },
+  SHD: { hp: 40, regen: 5, delay: 90, arc: 60 },
+};
+const PULSE = 6;   // continuous damage (laser, flame, burning) lands every 6 ticks = 0.2 s
 
 const PRESETS = {
   Scout:   { stats: { SPD: 7, ACC: 6, TRN: 5, ARM: 1, PWR: 1 }, weapons: ["MG", "EMP"],  turret: false },
@@ -158,71 +181,148 @@ const PRESETS = {
 
 // ---------- script library ----------
 const SCRIPTS = {
-  Hunter: `; HUNTER: wander until the enemy
-; is seen, then ram it
-search:
-    IF $BUMP > 0 GOTO bumped
-    LOOK 0          ; wall ahead?
-    IF $RAY < 80 GOTO dodge
-    SCAN 0 30       ; search cone
-    IF $FOUND = 1 GOTO attack
-    TURN 25
-    THRUST 60
-    GOTO search
-dodge:
-    TURN 90
-    WAIT 6
-    GOTO search
-attack:
-    FACE $EBRG
-    THRUST 100
-    IF $EDIST > 300 GOTO search
-    FIRE 1
-    GOTO search
-bumped:             ; back off,
-    THRUST -100     ; then charge
-    WAIT 15
-    GOTO search`,
-  Circler: `; CIRCLER: orbit the enemy
-; at about 220 u
-    SET B 80        ; orbit side
+  Hunter: `; HUNTER: track the enemy, charge,
+; fire both slots when in range
+    SET E 120       ; fire range
 loop:
-    IF $BUMP > 0 GOTO flip
+    IF $BUMP > 0 GOTO bumped
     LOOK 0
-    IF $RAY < 70 GOTO dodge
+    IF $RAYT = 3 GOTO track
+    IF $RAY < 80 GOTO dodge
+track:
     SET C $EBRG     ; aim radar at
     SUB C $HEAD     ; last bearing
-    SCAN C 25
-    IF $FOUND = 0 GOTO sweep
-    IF $EDIST > 260 GOTO close
-    SET A $EBRG
-    ADD A B
-    FACE A
-    THRUST 75
-    GOTO loop
-close:
+    SCAN C 30
+    IF $FOUND = 0 GOTO wander
     FACE $EBRG
-    THRUST 90
+    THRUST 100
+    IF $EDIST > E GOTO hold
+    FIRE 1
+    FIRE 2
     GOTO loop
-sweep:              ; lost it
+hold:
+    CEASE 1
+    CEASE 2
+    GOTO loop
+wander:             ; search: head
+    CEASE 1         ; for the centre
+    CEASE 2
     ADD D 90
     MOD D 360
     SCAN D 45
     IF $FOUND = 1 GOTO loop
-    THRUST 40
-    TURN 30
+    BRG A 400 400
+    IF $EAGE > 900 GOTO go_s
+    SET A $EBRG
+go_s:
+    FACE A
+    THRUST 70
     GOTO loop
 dodge:
-    TURN 70
-    WAIT 8
+    TURN 90
+    WAIT 6
     GOTO loop
-flip:               ; other way
-    MUL B -1
-    THRUST -80
+bumped:             ; touching the
+    IF $EDIST < 60 GOTO track
+    THRUST -100     ; enemy? keep on
+    WAIT 12
+    GOTO loop`,
+  Kiter: `; KITER: shoot from 160-280 u,
+; EMP and run when it gets close
+loop:
+    IF $BUMP > 0 GOTO escape
+    SET C $EBRG
+    SUB C $HEAD
+    SCAN C 20
+    IF $FOUND = 0 GOTO sweep
+    IF $EDIST < 140 GOTO flee
+    FACE $EBRG
+    IF $EDIST > 280 GOTO close
+    THRUST 0
+    FIRE 1          ; 3-shot burst
+    WAIT 3
+    FIRE 1
+    WAIT 3
+    FIRE 1
+    GOTO loop
+close:
+    THRUST 80
+    FIRE 1
+    GOTO loop
+flee:
+    FIRE 2          ; EMP
+    SET A $EBRG
+    ADD A 160
+    FACE A
+    THRUST 100
+    WAIT 20
+    GOTO loop
+sweep:
+    ADD D 90
+    MOD D 360
+    SCAN D 45
+    IF $FOUND = 1 GOTO loop
+    BRG A 400 400   ; never seen:
+    IF $EAGE > 900 GOTO go_s   ; centre,
+    SET A $EBRG     ; else last bearing
+go_s:
+    FACE A
+    THRUST 60
+    GOTO loop
+escape:
+    THRUST -100
     WAIT 10
     GOTO loop`,
-  Turret: `; TURRET: hold the middle,
-; the turret tracks the enemy
+  Sniper: `; SNIPER: keep 180-340 u away,
+; laser when aimed, mines if chased
+loop:
+    IF $BUMP > 0 GOTO escape
+    SET C $EBRG
+    SUB C $HEAD
+    SCAN C 15
+    IF $FOUND = 0 GOTO sweep
+    FACE $EBRG
+    IF $EDIST < 180 GOTO run
+    IF $EDIST > 340 GOTO close
+    THRUST 0
+    IF $HEAT > 85 GOTO cool
+    FIRE 1
+    GOTO loop
+cool:
+    CEASE 1
+    GOTO loop
+close:
+    CEASE 1
+    THRUST 70
+    GOTO loop
+run:
+    CEASE 1
+    SET A $EBRG
+    ADD A 180
+    FACE A
+    THRUST 100
+    FIRE 2          ; mine behind
+    WAIT 15
+    GOTO loop
+sweep:
+    CEASE 1
+    ADD D 90
+    MOD D 360
+    SCAN D 45
+    IF $FOUND = 1 GOTO loop
+    BRG A 400 400   ; never seen:
+    IF $EAGE > 900 GOTO go_s   ; centre,
+    SET A $EBRG     ; else last bearing
+go_s:
+    FACE A
+    THRUST 50
+    GOTO loop
+escape:
+    THRUST -100
+    WAIT 10
+    GOTO loop`,
+  Turret: `; TURRET: hold the middle, the
+; turret aims cannon and rockets
 loop:
     IF $BUMP > 0 GOTO back
     SET C $EBRG
@@ -230,8 +330,10 @@ loop:
     SCAN C 20
     IF $FOUND = 0 GOTO sweep
     AIM 1 $EBRG
+    WAIT 2
     FIRE 1
-    IF $EDIST < 200 GOTO back
+    FIRE 2
+    IF $EDIST < 160 GOTO back
     BRG A 400 400   ; centre
     FACE A
     THRUST 50
@@ -242,6 +344,9 @@ sweep:
     SCAN D 45
     IF $FOUND = 1 GOTO loop
     BRG A 400 400
+    IF $EAGE > 900 GOTO go_s
+    SET A $EBRG
+go_s:
     FACE A
     THRUST 40
     GOTO loop
@@ -257,7 +362,7 @@ loop:
     WAIT 30
     GOTO loop`,
 };
-const DEFAULT_SCRIPT = { Scout: "Circler", Sniper: "Circler", Brawler: "Hunter", Tank: "Turret" };
+const DEFAULT_SCRIPT = { Scout: "Kiter", Sniper: "Sniper", Brawler: "Hunter", Tank: "Turret" };
 
 // Section 3 of SPEC.md: stat budget -> derived values
 function derive(spec) {
@@ -349,24 +454,24 @@ const MAPS = {
 };
 
 // ---------- ray casting (LOOK, SCAN line of sight) ----------
-// returns {dist, type}: type 0 nothing, 1 wall/pillar/arena edge, 2 crate, 3 bot
-function castRay(w, x, y, ang, maxD, ignoreBot) {
+// returns {dist, type, obj}: type 0 nothing, 1 wall/pillar/arena edge, 2 crate, 3 bot, 4 mine (only with withMines, within 120 u)
+function castRay(w, x, y, ang, maxD, ignoreBot, withMines) {
   const dx = dirX(ang), dy = dirY(ang);
-  let best = maxD, type = 0;
-  const hit = (t, ty) => { if (t >= 0 && t < best) { best = t; type = ty; } };
-  if (dx > 1e-9) hit((ARENA - x) / dx, 1); else if (dx < -1e-9) hit(-x / dx, 1);
-  if (dy > 1e-9) hit((ARENA - y) / dy, 1); else if (dy < -1e-9) hit(-y / dy, 1);
-  const circ = (cx, cy, r, ty) => {
+  let best = maxD, type = 0, obj = null;
+  const hit = (t, ty, o) => { if (t >= 0 && t < best) { best = t; type = ty; obj = o; } };
+  if (dx > 1e-9) hit((ARENA - x) / dx, 1, null); else if (dx < -1e-9) hit(-x / dx, 1, null);
+  if (dy > 1e-9) hit((ARENA - y) / dy, 1, null); else if (dy < -1e-9) hit(-y / dy, 1, null);
+  const circT = (cx, cy, r) => {
     const ox = x - cx, oy = y - cy, b = ox * dx + oy * dy, c = ox * ox + oy * oy - r * r;
     const disc = b * b - c;
-    if (disc < 0) return;
-    const s = Math.sqrt(disc), t1 = -b - s;
-    hit(t1 >= 0 ? t1 : (c < 0 ? 0 : -1), ty);
+    if (disc < 0) return -1;
+    const t1 = -b - Math.sqrt(disc);
+    return t1 >= 0 ? t1 : (c < 0 ? 0 : -1);
   };
   for (const o of w.map) {
     if (!o.solid || o.dead) continue;
     const ty = o.type === "crate" ? 2 : 1;
-    if (o.shape === "circle") { circ(o.x, o.y, o.r, ty); continue; }
+    if (o.shape === "circle") { hit(circT(o.x, o.y, o.r), ty, o); continue; }
     let tmin = -Infinity, tmax = Infinity;
     for (const [p, d, lo, hi] of [[x, dx, o.x, o.x + o.w], [y, dy, o.y, o.y + o.h]]) {
       if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) { tmin = Infinity; break; } continue; }
@@ -374,10 +479,11 @@ function castRay(w, x, y, ang, maxD, ignoreBot) {
       if (t1 > t2) [t1, t2] = [t2, t1];
       tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
     }
-    if (tmin <= tmax && tmax >= 0) hit(Math.max(tmin, 0), ty);
+    if (tmin <= tmax && tmax >= 0) hit(Math.max(tmin, 0), ty, o);
   }
-  for (const b of w.bots) if (b !== ignoreBot && b.alive) circ(b.x, b.y, b.d.radius, 3);
-  return { dist: best, type };
+  for (const b of w.bots) if (b !== ignoreBot && b.alive) hit(circT(b.x, b.y, b.d.radius), 3, b);
+  if (withMines) for (const m of w.mines) { const t = circT(m.x, m.y, 6); if (t >= 0 && t <= 120) hit(t, 4, m); }
+  return { dist: best, type, obj };
 }
 
 // ---------- BotASM: compiler (SPEC section 6) ----------
@@ -462,13 +568,11 @@ function readSensor(w, b, name) {
     case "SPEED": return Math.trunc(Math.hypot(b.vx, b.vy));
     case "HP": return Math.ceil(b.hp);
     case "HPMAX": return b.d.hpMax;
-    case "AMMO1": return b.ammo[0];
-    case "AMMO2": return b.ammo[1];
-    case "CD1": return 0;
-    case "CD2": return 0;
-    case "HEAT": return 0;
+    case "AMMO1": case "AMMO2": { const W = b.wpn[name === "AMMO1" ? 0 : 1]; return !W ? 0 : W.id === "FLM" ? Math.ceil(W.ammo / TICK_HZ) : W.ammo; }
+    case "CD1": case "CD2": { const W = b.wpn[name === "CD1" ? 0 : 1]; return W ? W.cd : 0; }
+    case "HEAT": { const W = b.wpn.find(W => W && W.id === "LAS"); return W ? Math.round(W.heat) : 0; }
     case "TIME": return w.tick;
-    case "ERR": return c.err;
+    case "ERR": return c.exec ? c.errIn : c.err;
     case "EAGE": return c.lastContact < 0 ? 9999 : Math.min(9999, w.tick - c.lastContact);
     default: return c.s[name] || 0;   // FOUND EDIST EBRG EHEAD RAY RAYT BUMP HIT HITBRG
   }
@@ -502,6 +606,7 @@ function doScan(w, b, dir, width) {
 function execute(w, b) {
   const c = b.cpu, P = c.prog;
   if (!P.length) return;
+  if (c.frozen > 0) { c.frozen--; return; }   // EMP: the CPU skips its steps
   if (c.busy > 0) {
     c.busy--;
     if (c.busy === 0 && c.pendingScan) { doScan(w, b, c.pendingScan.dir, c.pendingScan.width); c.pendingScan = null; }
@@ -510,7 +615,8 @@ function execute(w, b) {
   const ins = P[c.pc], a = ins.args;
   c.cur = c.pc;
   c.pc = (c.pc + 1) % P.length;
-  c.err = 0;
+  c.errIn = c.err;   // $ERR read by this instruction = result of the previous one
+  c.err = 0; c.exec = true;
   const V = i => toInt(val(w, b, a[i]));
   const setR = (i, v) => { c.r[a[i].i] = toInt(v); };
   switch (ins.op) {
@@ -525,7 +631,8 @@ function execute(w, b) {
       b.lookFx = { dir: norm360(b.heading + V(0)), dist: r.dist, tick: w.tick };
       break;
     }
-    case "FIRE": case "CEASE": if (!b.spec.weapons[V(0) - 1]) c.err = 1; break;   // weapons fire in milestone 4
+    case "FIRE": if (!fireSlot(w, b, V(0) - 1)) c.err = 1; break;
+    case "CEASE": { const W = b.wpn[V(0) - 1]; if (!W) c.err = 1; else W.firing = false; break; }
     case "AIM":
       if (!b.spec.turret || !b.spec.weapons[V(0) - 1]) c.err = 1; else b.cmd.aim = norm360(V(1));
       break;
@@ -543,6 +650,7 @@ function execute(w, b) {
     case "RET": if (!c.stack.length) c.err = 1; else c.pc = c.stack.pop(); break;
     case "WAIT": c.busy = clamp(V(0), 1, 30) - 1; break;
   }
+  c.exec = false;
 }
 // source line shown as "about to run": the busy instruction, or the next one
 function currentLine(b) {
@@ -562,12 +670,14 @@ function makeBot(idx, cfg, x, y) {
     idx, spec, d, x, y, vx: 0, vy: 0, heading: h, turretHeading: h,
     px: x, py: y, ph: h, pth: h,
     hp: d.hpMax, alive: true, damageDealt: 0,
-    ammo: spec.weapons.map(w => (w ? WEAPONS[w].ammo : 0)).concat([0, 0]).slice(0, 2),
+    wpn: [0, 1].map(i => { const id = spec.weapons[i]; return id ? { id, ammo: id === "FLM" ? WSTATS.FLM.fuel : WEAPONS[id].ammo, cd: 0, firing: false, heat: 0, over: false } : null; }),
+    shieldMax: spec.weapons.filter(id => id === "SHD").length * WSTATS.SHD.hp, shield: 0, shieldIdle: 0,
+    burn: 0, burnFrom: null, beam: null, flame: null,
     cmd: { throttle: 0, targetHeading: h, aim: h },
     throttle: 0, pending: [], surface: "floor", bumpAcc: 0,
     cpu: { prog: comp.errors.length ? [] : comp.prog, pc: 0, cur: 0, busy: 0, err: 0, stack: [], r: new Array(8).fill(0),
            s: { FOUND: 0, EDIST: 0, EBRG: 0, EHEAD: 0, RAY: 0, RAYT: 0, BUMP: 0, HIT: 0, HITBRG: 0 },
-           lastContact: -1, pendingScan: null },
+           lastContact: -1, pendingScan: null, frozen: 0 },
   };
 }
 
@@ -577,12 +687,13 @@ function createWorld(opts) {   // opts: {seed, map, round, bots:[{preset, source
     tick: 0, seed: opts.seed, round: opts.round || 1,
     rng: mulberry32(opts.seed * 40503 + (opts.round || 1) * 977),
     map: MAPS[opts.map](mapRng),
-    bots: [], events: [], over: null,
+    bots: [], events: [], over: null, shots: [], mines: [],
   };
   const A = [SPAWN_MARGIN, ARENA - SPAWN_MARGIN], B = [ARENA - SPAWN_MARGIN, SPAWN_MARGIN];
   const swap = (w.round % 2) === 0;
   w.bots.push(makeBot(0, opts.bots[0], ...(swap ? B : A)));
   w.bots.push(makeBot(1, opts.bots[1], ...(swap ? A : B)));
+  for (const b of w.bots) b.shield = b.shieldMax;
   return w;
 }
 
@@ -680,6 +791,160 @@ function integrate(w, b) {
   b.x += b.vx * DT; b.y += b.vy * DT;
 }
 
+// ---------- weapons (SPEC section 4) ----------
+function aimHeading(b, id) { return b.spec.turret && TURRETABLE.has(id) ? b.turretHeading : b.heading; }
+function muzzle(b, id) {
+  const h = aimHeading(b, id), r = b.d.radius, off = b.spec.turret && TURRETABLE.has(id) ? r * 0.9 : r + 2;
+  return { x: b.x + dirX(h) * off, y: b.y + dirY(h) * off, h };
+}
+function enemyOf(w, b) { return w.bots[1 - b.idx]; }
+
+function fireSlot(w, b, s) {
+  const W = b.wpn[s];
+  if (!W) return false;
+  const st = WSTATS[W.id];
+  switch (W.id) {
+    case "MG": case "CAN": case "RKT": {
+      if (W.cd > 0 || W.ammo === 0) return false;
+      W.cd = st.cd; W.ammo--;
+      const m = muzzle(b, W.id);
+      const h = W.id === "MG" ? norm360(m.h + (w.rng() * 2 - 1) * st.spread) : m.h;
+      w.shots.push({ type: W.id, owner: b.idx, x: m.x, y: m.y, px: m.x, py: m.y, h, speed: st.speed,
+                     life: Math.round(st.range / st.speed * TICK_HZ), dmg: st.dmg * b.d.dmgMul });
+      if (W.id === "CAN") { b.vx -= dirX(m.h) * st.recoil; b.vy -= dirY(m.h) * st.recoil; }
+      w.events.push({ t: "shot", kind: W.id, bot: b.idx, x: m.x, y: m.y, h: m.h });
+      return true;
+    }
+    case "LAS": if (W.over) return false; W.firing = true; return true;
+    case "FLM": if (W.ammo <= 0) return false; W.firing = true; return true;
+    case "MIN": {
+      if (W.cd > 0 || W.ammo === 0 || w.mines.filter(m => m.owner === b.idx).length >= st.maxField) return false;
+      W.cd = st.cd; W.ammo--;
+      const back = b.d.radius + 10;
+      w.mines.push({ owner: b.idx, x: clamp(b.x - dirX(b.heading) * back, 8, ARENA - 8), y: clamp(b.y - dirY(b.heading) * back, 8, ARENA - 8),
+                     arm: st.arm, dmg: st.dmg * b.d.dmgMul });
+      return true;
+    }
+    case "EMP": {
+      if (W.cd > 0 || W.ammo === 0) return false;
+      W.cd = st.cd; W.ammo--;
+      const e = enemyOf(w, b), hit = e.alive && Math.hypot(e.x - b.x, e.y - b.y) - e.d.radius <= st.range;
+      if (hit) e.cpu.frozen = st.freeze;
+      w.events.push({ t: "emp", bot: b.idx, x: b.x, y: b.y, hit, target: e.idx });
+      return true;
+    }
+    default: return true;   // SAW and SHD are passive
+  }
+}
+
+function damageCrate(w, o, dmg) {
+  if (o.dead) return;
+  o.hp -= dmg;
+  if (o.hp <= 0) { o.dead = true; w.events.push({ t: "crate", x: o.x, y: o.y, w: o.w, h: o.h }); }
+}
+function hitObj(w, obj, amount, from, x, y, extra) {
+  if (!obj) return;
+  if (obj.d) obj.pending.push({ amount, from, x, y, ...extra });
+  else if (obj.type === "crate") damageCrate(w, obj, amount);
+}
+function splash(w, x, y, radius, dmg, from) {
+  for (const b of w.bots) if (b.alive && Math.hypot(b.x - x, b.y - y) <= radius + b.d.radius) b.pending.push({ amount: dmg, from, x, y });
+  for (const o of w.map) if (o.type === "crate" && !o.dead) {
+    const cx = clamp(x, o.x, o.x + o.w), cy = clamp(y, o.y, o.y + o.h);
+    if (Math.hypot(x - cx, y - cy) <= radius) damageCrate(w, o, dmg);
+  }
+  w.events.push({ t: "boom", x, y, r: radius });
+}
+
+function updateShots(w) {
+  for (const sh of w.shots) {
+    sh.px = sh.x; sh.py = sh.y;
+    const owner = w.bots[sh.owner];
+    if (sh.type === "RKT") {
+      const e = enemyOf(w, owner);
+      if (e.alive) {
+        const brg = bearing(sh.x, sh.y, e.x, e.y), df = angDiff(sh.h, brg), mx = WSTATS.RKT.steer * DT;
+        if (Math.abs(df) <= WSTATS.RKT.cone) sh.h = norm360(sh.h + clamp(df, -mx, mx));
+      }
+    }
+    const stepLen = sh.speed * DT;
+    const ray = castRay(w, sh.x, sh.y, sh.h, stepLen, owner);
+    if (ray.dist < stepLen) {
+      sh.x += dirX(sh.h) * ray.dist; sh.y += dirY(sh.h) * ray.dist; sh.dead = true;
+      if (sh.type === "RKT") splash(w, sh.x, sh.y, WSTATS.RKT.splash, sh.dmg, owner);
+      else { hitObj(w, ray.obj, sh.dmg, owner, sh.x, sh.y); w.events.push({ t: "impact", kind: sh.type, x: sh.x, y: sh.y, h: sh.h }); }
+      continue;
+    }
+    sh.x += dirX(sh.h) * stepLen; sh.y += dirY(sh.h) * stepLen;
+    if (--sh.life <= 0) { sh.dead = true; if (sh.type === "RKT") splash(w, sh.x, sh.y, WSTATS.RKT.splash, sh.dmg, owner); }
+  }
+  w.shots = w.shots.filter(sh => !sh.dead);
+}
+
+function updateMines(w) {
+  for (const m of w.mines) {
+    if (m.arm > 0) { m.arm--; continue; }
+    for (const b of w.bots) if (b.alive && Math.hypot(b.x - m.x, b.y - m.y) <= b.d.radius + WSTATS.MIN.trigger) {
+      m.dead = true; splash(w, m.x, m.y, WSTATS.MIN.splash, m.dmg, w.bots[m.owner]); break;
+    }
+  }
+  w.mines = w.mines.filter(m => !m.dead);
+}
+
+function updateWeapons(w, b) {
+  const pulse = w.tick % PULSE === 0;
+  b.beam = null; b.flame = null;
+  for (const W of b.wpn) {
+    if (!W) continue;
+    if (W.cd > 0) W.cd--;
+    if (W.id === "LAS") {
+      const st = WSTATS.LAS;
+      if (W.firing && !W.over) {
+        W.heat += 100 / st.heatUp;
+        const m = muzzle(b, "LAS"), ray = castRay(w, m.x, m.y, m.h, st.range, b);
+        b.beam = { x: m.x, y: m.y, h: m.h, dist: ray.dist };
+        if (pulse) hitObj(w, ray.obj, st.dps * PULSE / TICK_HZ * b.d.dmgMul, b, m.x + dirX(m.h) * ray.dist, m.y + dirY(m.h) * ray.dist, { halfArmour: true });
+        if (W.heat >= 100) { W.heat = 100; W.over = true; W.firing = false; }
+      } else {
+        W.heat = Math.max(0, W.heat - 100 / st.coolDown);
+        if (W.over && W.heat === 0) W.over = false;
+      }
+    } else if (W.id === "FLM" && W.firing) {
+      const st = WSTATS.FLM;
+      if (W.ammo <= 0) { W.firing = false; continue; }
+      W.ammo--;
+      const m = muzzle(b, "FLM");
+      b.flame = { x: m.x, y: m.y, h: m.h };
+      const e = enemyOf(w, b);
+      if (pulse && e.alive) {
+        const dist = Math.hypot(e.x - m.x, e.y - m.y), brg = bearing(m.x, m.y, e.x, e.y);
+        const half = dist > 1 ? Math.atan(e.d.radius / dist) / RAD : 90;
+        if (dist - e.d.radius <= st.range && Math.abs(angDiff(m.h, brg)) <= st.cone + half && castRay(w, m.x, m.y, brg, dist + 1, b).type === 3) {
+          e.pending.push({ amount: st.dps * PULSE / TICK_HZ * b.d.dmgMul, from: b, x: m.x, y: m.y });
+          e.burn = st.burnTicks; e.burnFrom = b;
+        }
+      }
+    } else if (W.id === "SAW" && W.cd === 0) {
+      const e = enemyOf(w, b), st = WSTATS.SAW;
+      if (e.alive && Math.hypot(e.x - b.x, e.y - b.y) <= b.d.radius + e.d.radius + 4 &&
+          Math.abs(angDiff(b.heading, bearing(b.x, b.y, e.x, e.y))) <= st.arc) {
+        W.cd = st.cd;
+        const cx = b.x + dirX(b.heading) * b.d.radius, cy = b.y + dirY(b.heading) * b.d.radius;
+        e.pending.push({ amount: st.dmg * b.d.dmgMul, from: b, x: cx, y: cy });
+        w.events.push({ t: "saw", x: cx, y: cy, h: b.heading });
+      }
+    }
+  }
+  if (b.shieldMax > 0) {
+    if (b.shieldIdle >= WSTATS.SHD.delay) b.shield = Math.min(b.shieldMax, b.shield + WSTATS.SHD.regen * DT);
+    else b.shieldIdle++;
+  }
+  if (b.burn > 0) {
+    b.burn--;
+    if (pulse) b.pending.push({ amount: WSTATS.FLM.burnDps * PULSE / TICK_HZ, from: b.burnFrom, x: b.x, y: b.y, pierce: true });
+  }
+}
+
 function step(w) {
   if (w.over) return;
   const live = w.bots.filter(b => b.alive);
@@ -692,12 +957,23 @@ function step(w) {
   if (live.length === 2) collideBots(w, live[0], live[1]);
   for (const b of live) collideStatic(w, b);
   for (const b of live) b.cpu.s.BUMP = b.bumpAcc;
-  // 5. projectiles: milestone 4
+  // 5. weapons, projectiles, mines
+  for (const b of live) updateWeapons(w, b);
+  updateShots(w);
+  updateMines(w);
   // 6. damage and deaths, all at once
   for (const b of live) {
     let total = 0;
     for (const p of b.pending) {
-      const dmg = Math.max(1, p.amount - b.d.armRed);
+      let amt = p.amount;
+      if (!p.pierce && b.shield > 0 && Math.abs(angDiff(b.heading, bearing(b.x, b.y, p.x, p.y))) <= WSTATS.SHD.arc) {
+        const ab = Math.min(b.shield, amt);
+        b.shield -= ab; amt -= ab; b.shieldIdle = 0;
+        w.events.push({ t: "shield", bot: b.idx });
+        if (amt <= 0) continue;
+      }
+      if (b.shieldMax > 0) b.shieldIdle = 0;
+      const dmg = p.pierce ? amt : Math.max(1, amt - b.d.armRed * (p.halfArmour ? 0.5 : 1));
       b.hp = Math.max(0, b.hp - dmg); total += dmg;
       if (p.from) p.from.damageDealt += dmg;
       b.cpu.s.HITBRG = Math.trunc(bearing(b.x, b.y, p.x, p.y));
@@ -707,7 +983,7 @@ function step(w) {
     b.pending.length = 0;
   }
   for (const b of live) if (b.hp <= 0 && b.alive) {
-    b.alive = false; b.vx = b.vy = 0;
+    b.alive = false; b.vx = b.vy = 0; b.beam = b.flame = null;
     w.events.push({ t: "death", bot: b.idx, x: b.x, y: b.y });
   }
   w.tick++;
@@ -736,7 +1012,7 @@ const ui = {
   running: true, speed: 1, acc: 0, size: 600, dpr: 1, lastT: 0, slowmo: 0, shake: 0,
   fxLevel: 2, shakeOn: true,
   match: null, world: null, roundTimer: 0,
-  cfg: [{ preset: "Scout", scriptName: "Circler", source: SCRIPTS.Circler }, { preset: "Tank", scriptName: "Turret", source: SCRIPTS.Turret }],
+  cfg: [{ preset: "Scout", scriptName: "Kiter", source: SCRIPTS.Kiter }, { preset: "Tank", scriptName: "Turret", source: SCRIPTS.Turret }],
   editing: [null, null], bp: [new Set(), new Set()], bpSkip: false, bpMsg: "",
   map: "Pillars", seed: 1 + Math.floor(Math.random() * 99999),
 };
@@ -786,6 +1062,18 @@ function stepAndObserve() {
   }
   for (const e of w.events) onEvent(e);
   w.events.length = 0;
+  if (ui.fxLevel > 0) {
+    for (const b of w.bots) {
+      if (b.flame) for (let i = 0; i < 4; i++) {
+        const a = b.flame.h + rnd(-WSTATS.FLM.cone, WSTATS.FLM.cone), sp = rnd(200, 330);
+        blob(b.flame.x, b.flame.y, dirX(a) * sp + b.vx, dirY(a) * sp + b.vy, rnd(0.22, 0.34), rnd(3, 5), Math.random() < 0.5 ? "rgba(255,150,40," : "rgba(255,220,90,", 3.2);
+      }
+      if (b.alive && b.burn > 0 && Math.random() < 0.6) blob(b.x + rnd(-10, 10), b.y + rnd(-10, 10), rnd(-15, 15), rnd(-40, -10), rnd(0.3, 0.5), rnd(3, 5), "rgba(255,140,40,", 2);
+      if (b.alive && b.hp / b.d.hpMax < 0.25 && Math.random() < 0.35) blob(b.x, b.y, rnd(-10, 10), rnd(-25, -5), rnd(0.8, 1.4), rnd(4, 6), "rgba(110,110,110,", 3);
+      if (b.alive && b.hp / b.d.hpMax < 0.5 && Math.random() < 0.08) sparks(b.x, b.y, rnd(-1, 1), rnd(-1, 1), 3, "#ffe7a0", 140);
+    }
+    for (const sh of w.shots) if (sh.type === "RKT") blob(sh.x - dirX(sh.h) * 6, sh.y - dirY(sh.h) * 6, rnd(-15, 15), rnd(-15, 15), rnd(0.25, 0.45), rnd(2, 4), Math.random() < 0.4 ? "rgba(255,200,90," : "rgba(150,150,150,", 2.5);
+  }
   if (w.over && !ui.match.ended) { ui.match.ended = true; endRound(); }
 }
 
@@ -798,6 +1086,11 @@ function sparks(x, y, nx, ny, n, color, speed) {
     fx.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.25, 0.6), max: 0.6, color, drag: 3 });
   }
 }
+function blob(x, y, vx, vy, life, r, color, grow = 1.5) {
+  if (ui.fxLevel === 0 || fx.particles.length >= (ui.fxLevel === 1 ? 600 : 1500)) return;
+  fx.particles.push({ x, y, vx, vy, life, max: life, color, drag: 2, blob: true, r, grow });
+}
+const EMP_COLOR = "#7fd4ff";
 function onEvent(e) {
   if (e.t === "scrape") sparks(e.x, e.y, e.nx, e.ny, Math.min(14, e.power / 12), "#ffd27a", 220);
   else if (e.t === "ram") {
@@ -806,9 +1099,44 @@ function onEvent(e) {
     if (e.power > 60) addShake(Math.min(10, e.power / 25));
   } else if (e.t === "dmg") {
     const b = ui.world.bots[e.bot];
-    b.flash = 2;
-    fx.numbers.push({ x: b.x + rnd(-8, 8), y: b.y - b.d.radius - 14, v: e.amount, life: 1.1, color: COLORS[e.bot] });
+    if (e.amount >= 1) {
+      b.flash = 2;
+      fx.numbers.push({ x: b.x + rnd(-8, 8), y: b.y - b.d.radius - 14, v: e.amount, life: 1.1, color: COLORS[e.bot] });
+    }
   } else if (e.t === "death") explode(ui.world.bots[e.bot]);
+  else if (e.t === "shot") {
+    const c = COLORS[e.bot], dx = dirX(e.h), dy = dirY(e.h);
+    if (e.kind === "MG") { fx.flashes.push({ x: e.x, y: e.y, life: 0.06, max: 0.06, r: 16 }); sparks(e.x, e.y, dx, dy, 3, "#fff3c0", 160); }
+    else if (e.kind === "CAN") {
+      fx.flashes.push({ x: e.x, y: e.y, life: 0.12, max: 0.12, r: 40 });
+      for (let i = 0; i < 10; i++) blob(e.x, e.y, dx * rnd(20, 90) + rnd(-30, 30), dy * rnd(20, 90) + rnd(-30, 30), rnd(0.5, 1), rnd(4, 7), "rgba(160,170,170,", 3);
+      addShake(3);
+    } else if (e.kind === "RKT") fx.flashes.push({ x: e.x, y: e.y, life: 0.1, max: 0.1, r: 26 });
+  } else if (e.t === "impact") {
+    const c = e.kind === "CAN" ? "#ffd08a" : "#fff1b0";
+    sparks(e.x, e.y, -dirX(e.h), -dirY(e.h), e.kind === "CAN" ? 16 : 5, c, e.kind === "CAN" ? 260 : 180);
+    if (e.kind === "CAN") { fx.flashes.push({ x: e.x, y: e.y, life: 0.15, max: 0.15, r: 50 }); addShake(4); }
+  } else if (e.t === "boom") {
+    fx.flashes.push({ x: e.x, y: e.y, life: 0.22, max: 0.22, r: e.r * 2.6 });
+    fx.rings.push({ x: e.x, y: e.y, life: 0.4, max: 0.4, r: e.r * 2, color: "#ffb35a" });
+    sparks(e.x, e.y, 1, 0, 18, "#ffd890", 300); sparks(e.x, e.y, -1, 0, 18, "#ff9a50", 300);
+    for (let i = 0; i < 8; i++) blob(e.x, e.y, rnd(-60, 60), rnd(-60, 60), rnd(0.6, 1.2), rnd(5, 9), "rgba(120,110,100,", 2.5);
+    fx.scorches.push({ x: e.x, y: e.y, r: e.r * 1.3 });
+    addShake(6);
+  } else if (e.t === "emp") {
+    fx.rings.push({ x: e.x, y: e.y, life: 0.5, max: 0.5, r: WSTATS.EMP.range + 20, color: EMP_COLOR });
+    fx.flashes.push({ x: e.x, y: e.y, life: 0.15, max: 0.15, r: 60, color: "120,210,255" });
+  } else if (e.t === "shield") ui.world.bots[e.bot].shieldFlash = 10;
+  else if (e.t === "saw") sparks(e.x, e.y, dirX(e.h), dirY(e.h), 14, "#fff6d0", 300);
+  else if (e.t === "crate") {
+    const pts = [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]];
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % 4], mx = (ax + bx) / 2, my = (ay + by) / 2;
+      const a = Math.atan2(my - (e.y + e.h / 2), mx - (e.x + e.w / 2)) + rnd(-0.5, 0.5), sp = rnd(60, 160);
+      fx.debris.push({ x: mx, y: my, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, rot: 0, vr: rnd(-6, 6), ax: ax - mx, ay: ay - my, bx: bx - mx, by: by - my, life: 1.2, max: 1.2, color: "#ffb347" });
+    }
+    sparks(e.x + e.w / 2, e.y + e.h / 2, 0, -1, 16, "#ffc470", 250);
+  }
 }
 function addShake(a) { if (ui.shakeOn && ui.fxLevel > 0) ui.shake = Math.max(ui.shake, a); }
 
@@ -916,12 +1244,21 @@ function render(alpha, dtReal) {
   glow("#5fffd0", 18); ctx.strokeStyle = "#5fffd0"; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, ARENA - 3, ARENA - 3); noGlow();
 
   if (ui.fxLevel > 0) for (const b of w.bots) if (b.alive) drawSensors(b);
+  drawMines();
   for (const b of w.bots) if (b.alive) drawBot(b, alpha);
+  drawShots(alpha);
+  for (const b of w.bots) if (b.alive && b.beam) drawBeam(b);
 
   // particles and fx (additive)
   ctx.globalCompositeOperation = "lighter";
   for (const p of fx.particles) {
     const a = Math.max(0, p.life / p.max);
+    if (p.blob) {
+      const r = p.r * (1 + (1 - a) * p.grow);
+      ctx.globalAlpha = 1; ctx.fillStyle = p.color + (a * 0.55).toFixed(3) + ")";
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+      continue;
+    }
     ctx.strokeStyle = p.color; ctx.globalAlpha = a; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03); ctx.stroke();
   }
@@ -931,9 +1268,9 @@ function render(alpha, dtReal) {
     glow(r.color, 20); ctx.beginPath(); ctx.arc(r.x, r.y, r.r * Math.sqrt(t), 0, 7); ctx.stroke(); noGlow();
   }
   for (const f of fx.flashes) {
-    const a = f.life / f.max, g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 110);
-    g.addColorStop(0, `rgba(255,250,220,${a})`); g.addColorStop(1, "rgba(255,200,120,0)");
-    ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, 110, 0, 7); ctx.fill();
+    const a = f.life / f.max, R = f.r || 110, col = f.color || "255,250,220", g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, R);
+    g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+    ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, R, 0, 7); ctx.fill();
   }
   for (const d of fx.debris) {
     ctx.globalAlpha = Math.min(1, d.life / d.max * 1.5); ctx.strokeStyle = d.color; ctx.lineWidth = 2.5;
@@ -951,6 +1288,50 @@ function render(alpha, dtReal) {
   ctx.globalAlpha = 1;
 }
 
+function drawMines() {
+  const now = performance.now() / 1000;
+  for (const m of ui.world.mines) {
+    const c = COLORS[m.owner];
+    ctx.fillStyle = "#0b1110"; ctx.strokeStyle = hexA(c, 0.8); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(m.x, m.y, 7, 0, 7); ctx.fill(); ctx.stroke();
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; ctx.beginPath(); ctx.moveTo(m.x + Math.cos(a) * 7, m.y + Math.sin(a) * 7); ctx.lineTo(m.x + Math.cos(a) * 10, m.y + Math.sin(a) * 10); ctx.stroke(); }
+    const on = m.arm > 0 ? 0.25 : 0.35 + 0.65 * (Math.sin(now * 8 + m.x) > 0 ? 1 : 0);
+    glow(c, 10); ctx.fillStyle = hexA(m.arm > 0 ? "#888888" : c, on); ctx.beginPath(); ctx.arc(m.x, m.y, 2.6, 0, 7); ctx.fill(); noGlow();
+  }
+}
+function drawShots(alpha) {
+  ctx.globalCompositeOperation = "lighter";
+  for (const sh of ui.world.shots) {
+    const x = lerp(sh.px, sh.x, alpha), y = lerp(sh.py, sh.y, alpha), dx = dirX(sh.h), dy = dirY(sh.h), c = COLORS[sh.owner];
+    if (sh.type === "MG") {
+      glow(c, 8); ctx.strokeStyle = mixWhite(c, 0.6); ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(x - dx * 16, y - dy * 16); ctx.lineTo(x, y); ctx.stroke();
+    } else if (sh.type === "CAN") {
+      glow("#ffd08a", 16); ctx.fillStyle = "#fff2d0"; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = "rgba(255,200,120,0.5)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - dx * 22, y - dy * 22); ctx.lineTo(x, y); ctx.stroke();
+    } else if (sh.type === "RKT") {
+      glow(c, 12); ctx.strokeStyle = mixWhite(c, 0.4); ctx.lineWidth = 4; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x - dx * 9, y - dy * 9); ctx.lineTo(x + dx * 3, y + dy * 3); ctx.stroke(); ctx.lineCap = "butt";
+      ctx.fillStyle = "#ffd890"; ctx.beginPath(); ctx.arc(x - dx * 10, y - dy * 10, 3, 0, 7); ctx.fill();
+    }
+    noGlow();
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+function drawBeam(b) {
+  const bm = b.beam, c = COLORS[b.idx], ex = bm.x + dirX(bm.h) * bm.dist, ey = bm.y + dirY(bm.h) * bm.dist;
+  const flick = rnd(0.75, 1.15);
+  ctx.globalCompositeOperation = "lighter";
+  glow(c, 22); ctx.strokeStyle = hexA(c, 0.55); ctx.lineWidth = 7 * flick;
+  ctx.beginPath(); ctx.moveTo(bm.x, bm.y); ctx.lineTo(ex, ey); ctx.stroke();
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2 * flick; ctx.beginPath(); ctx.moveTo(bm.x, bm.y); ctx.lineTo(ex, ey); ctx.stroke();
+  const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, 16 * flick);
+  g.addColorStop(0, "rgba(255,255,255,0.9)"); g.addColorStop(1, hexA(c, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ex, ey, 16 * flick, 0, 7); ctx.fill();
+  noGlow(); ctx.globalCompositeOperation = "source-over";
+  if (ui.fxLevel > 0 && Math.random() < 0.5) sparks(ex, ey, -dirX(bm.h), -dirY(bm.h), 1, "#ffffff", 150);
+}
+
 // last SCAN cone fades over 0.5 s, last LOOK ray over 0.3 s (sim time, so they stay visible when paused)
 function drawSensors(b) {
   const w = ui.world, c = COLORS[b.idx];
@@ -958,7 +1339,7 @@ function drawSensors(b) {
   if (sf) {
     const age = (w.tick - sf.tick) / TICK_HZ;
     if (age < 0.5) {
-      const a = (1 - age / 0.5) * (sf.found ? 0.3 : 0.14);
+      const a = (1 - age / 0.5) * (sf.found ? 0.16 : 0.07);
       const s0 = (sf.dir - 90 - sf.width) * RAD, s1 = (sf.dir - 90 + sf.width) * RAD;
       const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, SCAN_RANGE);
       g.addColorStop(0, hexA(c, a)); g.addColorStop(1, hexA(c, 0));
@@ -1013,6 +1394,7 @@ function drawBot(b, alpha) {
   ctx.stroke(); noGlow(); ctx.lineCap = "butt";
   // weapons
   const ws = b.spec.weapons;
+  drawHeat = Math.max(0, ...b.wpn.map(W => (W && W.id === "LAS" ? W.heat : 0)));
   const noseW = ws.map((id, i) => ({ id, i })).filter(o => o.id && WEAPONS[o.id].mount === "nose" && !(b.spec.turret && TURRETABLE.has(o.id)));
   noseW.forEach((o, n) => drawWeapon(o.id, noseW.length > 1 ? (n ? 0.3 : -0.3) * r : 0, ny, r, c));
   ws.forEach(id => { if (id && WEAPONS[id].mount !== "nose") drawWeapon(id, 0, ny, r, c); });
@@ -1023,10 +1405,32 @@ function drawBot(b, alpha) {
     ctx.fillStyle = mixDark(c, 0.55); glow(c, 8);
     ctx.beginPath(); ctx.arc(0, 0, r * 0.45, 0, 7); ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 1.5; ctx.stroke(); noGlow();
     tw.forEach((id, n) => drawWeapon(id, tw.length > 1 ? (n ? 0.2 : -0.2) * r : 0, -0.4 * r, r * 0.9, c));
+    ctx.rotate((h - th) * RAD);
+  }
+  if (b.shieldFlash > 0) {
+    const a = b.shieldFlash / 10;
+    ctx.globalCompositeOperation = "lighter"; glow("#bff4ff", 18);
+    ctx.strokeStyle = `rgba(190,244,255,${a})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, r + 9, -Math.PI / 2 - Math.PI / 3, -Math.PI / 2 + Math.PI / 3); ctx.stroke();
+    ctx.strokeStyle = `rgba(190,244,255,${a * 0.4})`; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(0, 0, r + 9, -Math.PI / 2 - Math.PI / 3, -Math.PI / 2 + Math.PI / 3); ctx.stroke();
+    noGlow(); ctx.globalCompositeOperation = "source-over";
+    b.shieldFlash--;
+  }
+  if (b.cpu.frozen > 0) {
+    ctx.globalCompositeOperation = "lighter"; glow(EMP_COLOR, 10); ctx.strokeStyle = EMP_COLOR; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 5; i++) {
+      let a = Math.random() * Math.PI * 2, rr = r * rnd(0.6, 1.3);
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      for (let k = 0; k < 3; k++) { a += rnd(-0.5, 0.5); rr += rnd(-6, 6); ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.stroke();
+    }
+    noGlow(); ctx.globalCompositeOperation = "source-over";
   }
   ctx.restore();
 }
 
+let drawHeat = 0;
 function drawWeapon(id, ox, ny, r, c) {
   ctx.strokeStyle = "#e8fff6"; ctx.fillStyle = "#e8fff6"; ctx.lineWidth = 2;
   switch (id) {
@@ -1036,7 +1440,8 @@ function drawWeapon(id, ox, ny, r, c) {
     case "CAN": ctx.fillRect(ox - 0.14 * r, ny - 0.5 * r, 0.28 * r, 0.6 * r); break;
     case "LAS":
       ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox, ny + 2); ctx.lineTo(ox, ny - 0.75 * r); ctx.stroke();
-      glow(c, 12); ctx.fillStyle = mixWhite(c, 0.4); ctx.beginPath(); ctx.arc(ox, ny - 0.75 * r, 3, 0, 7); ctx.fill(); noGlow();
+      glow(drawHeat > 60 ? "#ff5030" : c, 8 + drawHeat * 0.2); ctx.fillStyle = drawHeat > 60 ? "#ffb090" : mixWhite(c, 0.4);
+      ctx.beginPath(); ctx.arc(ox, ny - 0.75 * r, 3 + drawHeat / 40, 0, 7); ctx.fill(); noGlow();
       break;
     case "RKT":
       ctx.strokeRect(ox - 0.22 * r, ny - 0.4 * r, 0.44 * r, 0.4 * r);
@@ -1077,7 +1482,7 @@ function updateFx(dt) {
 }
 
 // ---------- monitors ----------
-const STORE_KEY = "kba.v2";
+const STORE_KEY = "kba.v3";
 function saveCfg() { try { localStorage.setItem(STORE_KEY, JSON.stringify({ cfg: ui.cfg, map: ui.map })); } catch (e) { /* storage unavailable */ } }
 function loadCfg() {
   try {
@@ -1126,7 +1531,9 @@ function buildMonitor(i) {
         <select class="script" title="Load a script from the library">${lib.includes(cfg.scriptName) ? "" : `<option selected>${esc(cfg.scriptName)}</option>`}${opt(lib, cfg.scriptName)}</select></div>
       <div class="hpbar"><div class="hpfill"></div></div>
       <div class="hptext"></div>
+      <div class="wst"></div>
     </div>
+    <div class="frz">FROZEN</div>
     <div class="stats">${cells.map(([k, v]) => `<span class="k">${k}</span><span class="v">${v}</span>`).join("")}<span class="k">Weapons</span><span class="v" style="grid-column: span 3">${b.spec.weapons.map(id => WEAPONS[id].name).join(" + ")}${b.spec.turret ? " (turret)" : ""}</span></div>
     <div class="sec-title"><span class="grow">SCRIPT <span class="note">· ${ed ? "editing" : esc(cfg.scriptName)} · <span class="cnt">${comp.count}</span>/${MAX_INSTR}</span></span>
       ${ed ? `<button class="apply">Apply</button><button class="cancel">Cancel</button>` : `<button class="edit">Edit</button>`}</div>
@@ -1134,7 +1541,11 @@ function buildMonitor(i) {
     <div class="sec-title">REGISTERS</div>
     <div class="regs gp"></div>
     <div class="regs sn"></div>`;
-  m.querySelector(".preset").onchange = e => { cfg.preset = e.target.value; saveCfg(); newMatch(); };
+  m.querySelector(".preset").onchange = e => {
+    cfg.preset = e.target.value;
+    if (SCRIPTS[cfg.scriptName] && !ed) { cfg.scriptName = DEFAULT_SCRIPT[cfg.preset]; cfg.source = SCRIPTS[cfg.scriptName]; ui.bp[i].clear(); }   // library script: switch to the preset's own
+    saveCfg(); newMatch();
+  };
   m.querySelector(".script").onchange = e => {
     const name = e.target.value;
     if (!SCRIPTS[name]) return;
@@ -1167,7 +1578,7 @@ function buildMonitor(i) {
   }
   const lineEl = {};
   m.querySelectorAll(".line").forEach(el => { lineEl[+el.dataset.ln] = el; });
-  b.ui = { hp: m.querySelector(".hpfill"), hpt: m.querySelector(".hptext"), lineEl, gp: m.querySelector(".regs.gp"), sn: m.querySelector(".regs.sn"), lastLine: -1, prev: {} };
+  b.ui = { hp: m.querySelector(".hpfill"), hpt: m.querySelector(".hptext"), wst: m.querySelector(".wst"), mon: m, lineEl, gp: m.querySelector(".regs.gp"), sn: m.querySelector(".regs.sn"), lastLine: -1, prev: {} };
   updateMonitors();
 }
 function checkEditor(i) {
@@ -1185,7 +1596,14 @@ function updateMonitors() {
   for (const b of w.bots) {
     const u = b.ui; if (!u) continue;
     u.hp.style.width = (100 * b.hp / b.d.hpMax) + "%";
-    u.hpt.textContent = `HP ${Math.ceil(b.hp)}/${b.d.hpMax}${b.alive ? "" : "  DESTROYED"}`;
+    u.hpt.textContent = `HP ${Math.ceil(b.hp)}/${b.d.hpMax}${b.shieldMax ? `  SH ${Math.ceil(b.shield)}/${b.shieldMax}` : ""}${b.alive ? "" : "  DESTROYED"}`;
+    u.wst.innerHTML = b.wpn.map((W, n) => {
+      if (!W) return `<span class="ws">${n + 1}: —</span>`;
+      const am = W.ammo < 0 ? "∞" : W.id === "FLM" ? Math.ceil(W.ammo / TICK_HZ) + "s" : W.ammo;
+      const st = W.id === "LAS" ? (W.over ? ` <b class="hot">OVERHEAT</b>` : ` heat ${Math.round(W.heat)}`) : W.cd > 0 ? ` <span class="cd">${(W.cd / TICK_HZ).toFixed(1)}s</span>` : "";
+      return `<span class="ws${W.firing ? " fire" : ""}">${n + 1}: ${WEAPONS[W.id].name} ${am}${st}</span>`;
+    }).join("");
+    u.mon.classList.toggle("frozen", b.cpu.frozen > 0);
     const ln = currentLine(b);
     if (u.lastLine !== ln) {
       if (u.lineEl[u.lastLine]) u.lineEl[u.lastLine].classList.remove("cur");

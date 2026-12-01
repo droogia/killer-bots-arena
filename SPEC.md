@@ -117,6 +117,22 @@ Each bot carries at most 2 weapons, in slots 1 and 2. The same weapon may fill b
 | EMP | 20 | 0 | 10 s | 150, 360° | 2 per round | enemy CPU frozen 30 steps (1 s), throttle and turn keep their last value; max one EMP per bot |
 | Shield (utility) | 30 | — | absorbs 40 damage, regenerates 5/s after 3 s without hits | front 120° | — | takes a weapon slot |
 
+**Firing rules** (as implemented in v003.0)
+
+a) `FIRE` on a shooting weapon (machine gun, cannon, rockets) fires one shot if the cooldown is over; otherwise `$ERR` = 1. The machine gun's cooldown is 4 ticks (7.5 shots/s), so a fast burst is `FIRE 1`, `WAIT 3`, `FIRE 1`…
+
+b) Laser and flamethrower are continuous: `FIRE` switches them on, `CEASE` (or overheating / empty fuel) switches them off. Their damage lands in pulses every 0.2 s (laser 2.4, flame 3 per pulse, before multiplier and armour).
+
+c) Burning deals 0.6 per pulse for 2 s and ignores armour and the 1-damage minimum.
+
+d) Mines trigger when any bot's edge comes within 10 u of an armed mine (their owner too); the blast radius is 30 u.
+
+e) The shield absorbs hits whose source lies within 60° of the hull's heading, before armour; it regenerates after 3 s without hits.
+
+f) `$ERR` read by an instruction reports the result of the previous instruction, so `FIRE 1` followed by `IF $ERR = 1 GOTO reload` works.
+
+g) The script's `$AMMO` for the flamethrower is the fuel left in whole seconds.
+
 **Mounting**
 
 a) **Fixed** (default): weapons fire along the bot's heading, so aiming means turning the whole chassis and TRN matters.
