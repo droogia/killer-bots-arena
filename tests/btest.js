@@ -1,0 +1,22 @@
+const fs = require('fs');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const sim = src.split('// ==SIM START==')[1].split('\n').slice(1).join('\n').split('// ==SIM END==')[0];
+const A = new Function(sim + '\nreturn {validateBot, specFromPreset, createWorld, step, SCRIPTS, PRESETS};')();
+let f = 0; const ok = (c, m, x) => { console.log(c ? 'ok  ' : 'FAIL', m, x ?? ''); if (!c) f++; };
+for (const p of Object.keys(A.PRESETS)) ok(!A.validateBot(A.specFromPreset(p)).length, 'preset valid ' + p);
+const base = () => A.specFromPreset('Brawler');
+let s = base(); s.stats.SPD = 5; ok(A.validateBot(s).some(e => e.includes('add up')), 'budget 21 rejected', A.validateBot(s));
+s = base(); s.stats.ARM = 9; s.stats.SPD = 3; ok(A.validateBot(s).some(e => e.includes('1 to 8')), 'stat 9 rejected');
+s = base(); s.weapons = ['EMP', 'EMP']; ok(A.validateBot(s).some(e => e.includes('EMP')), 'two EMPs rejected');
+s = base(); s.weapons = ['MG', 'MG']; ok(!A.validateBot(s).length, 'duplicate MG allowed');
+s = base(); s.weapons = ['LAS', null]; ok(!A.validateBot(s).length, 'empty slot allowed');
+s = base(); s.weapons = ['NUKE', null]; ok(A.validateBot(s).length === 1, 'unknown weapon rejected');
+s = base(); s.name = ''; ok(A.validateBot(s).length === 1, 'empty name rejected');
+s = base(); s.name = 'x'.repeat(17); ok(A.validateBot(s).length === 1, 'long name rejected');
+s = base(); s.turret = 'yes'; ok(A.validateBot(s).length === 1, 'turret must be boolean');
+// custom bot in a world: two MG, turret
+const custom = { name: 'Twin', stats: { SPD: 4, ACC: 4, TRN: 4, ARM: 4, PWR: 4 }, weapons: ['MG', 'MG'], turret: true, source: 'l: AIM 1 $EBRG\nFIRE 1\nFIRE 2\nGOTO l' };
+const w = A.createWorld({ seed: 1, map: 'Open', round: 1, bots: [custom, { preset: 'Scout', source: A.SCRIPTS.Idle }] });
+ok(w.bots[0].d.mass === 100 + 48 + 20 + 30 + 15, 'custom mass with turret + 2 MG', w.bots[0].d.mass);
+ok(w.bots[0].wpn[0].id === 'MG' && w.bots[0].wpn[1].id === 'MG' && w.bots[0].wpn[0] !== w.bots[0].wpn[1], 'separate MG slots');
+console.log(f ? f + ' FAILED' : 'all passed');

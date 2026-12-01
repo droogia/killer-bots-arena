@@ -32,6 +32,9 @@ Handoff notes for whoever continues the work. The design source of truth is [SPE
 
 ## Testing
 
+All test scripts are in [`tests/`](tests/README.md); `sh tests/run-all.sh` runs the headless suites. Expected now: all pass, preset win rates about Tank 73%, Brawler 68%, Sniper 22%, Scout 16%.
+
+
 `node` can run the sim headless by extracting the code between the SIM markers into `new Function(...)`. Checks used so far: compiler error messages, instruction semantics (arithmetic, `WAIT`/`SCAN` timing, `CALL`/`RET` overflow, `LOOK`, `BRG`, `$BUMP`), determinism (same seed twice = identical result), no NaN, bots never outside the arena, no permanent stuck states, across all maps × presets × seeds × library scripts. Browser checks with Playwright + Chrome: breakpoint stop and step-over, editor errors, Apply, persistence after reload, builder, save/load, tooltips, tournament.
 
 Balancing harness used for v005.0: run the presets with their default scripts over 5 maps × N seeds × both orders, overriding `WSTATS`/`BALANCE` values, and compare win rates (a coordinate-descent search over the main numbers got the Tank from 92% to ~75%; numbers alone could not go further).
